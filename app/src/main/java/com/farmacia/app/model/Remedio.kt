@@ -6,61 +6,87 @@ import com.farmacia.app.data.FarmaciaDatabase
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 @Entity(tableName = "remedios")
 data class Remedio(
     @PrimaryKey(autoGenerate = true)
     val id: Int = 0,
     val nome: String,
-    val dosagem: Int,
+    val lote: String,
+    val dosagem: Double,
     val frequenciaHoras: Int,
-    var qtdEstoque: Int,
-    val estoqueMin: Int,
-    val validade: Int // Formato AAAAMMDD (ex: 20261231)
+    var qtdEstoque: Double,
+    val estoqueMin: Double,
+    val validade: Int, // Formato AAAAMMDD
+    val diasAlertaValidade: Int = 30,
+    val usoContinuo: Boolean = false,
+    val ehLiquido: Boolean = false,
+    val concentracaoMgMl: Double = 0.0
 ) {
     companion object {
-        // + gerenciar(id : int) : Remedio
         suspend fun gerenciar(id: Int): Remedio? {
             return FarmaciaDatabase.dao().buscarPorId(id)
         }
-    }
 
-    // + cadastrar() : boolean (Passo 7 do SD01)
-    suspend fun cadastrar(): Boolean {
-        val idGerado = FarmaciaDatabase.dao().inserir(this)
-        return idGerado > 0
-    }
+        fun parseDataValidade(validadeInt: Int): LocalDate? {
+            return try {
+                val str = validadeInt.toString()
+                if (str.length != 8) return null
+                LocalDate.of(
+                    str.substring(0, 4).toInt(),
+                    str.substring(4, 6).toInt(),
+                    str.substring(6, 8).toInt()
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
 
-    // + alterar() : boolean
-    suspend fun alterar(): Boolean {
-        val linhasAfetadas = FarmaciaDatabase.dao().atualizar(this)
-        return linhasAfetadas > 0
-    }
-
-    // + deletar() : boolean
-    suspend fun deletar(): Boolean {
-        val linhasRemovidas = FarmaciaDatabase.dao().deletar(this)
-        return linhasRemovidas > 0
-    }
-
-    // + reduzirEstoque() : void
-    suspend fun reduzirEstoque() {
-        if (qtdEstoque > 0) {
-            qtdEstoque -= 1
-            alterar()
+        fun formatarDecimal(valor: Double): String {
+            return if (valor % 1.0 == 0.0) {
+                valor.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", valor).trimEnd('0').trimEnd('.')
+            }
         }
     }
 
-    // + estoqueBaixo() : boolean
-    fun estoqueBaixo(): Boolean {
-        return qtdEstoque <= estoqueMin
+    suspend fun cadastrar(): Boolean {
+        return FarmaciaDatabase.dao().inserir(this) > 0
     }
 
-    // + validadeProxima(dataAtual : DateTime) : boolean
+    suspend fun alterar(): Boolean {
+        return FarmaciaDatabase.dao().atualizar(this) > 0
+    }
+
+    suspend fun deletar(): Boolean {
+        return FarmaciaDatabase.dao().deletar(this) > 0
+    }
+
+    suspend fun reduzirEstoque(quantidadeDose: Double = 1.0): Boolean {
+        if (qtdEstoque <= 0.0 || qtdEstoque < quantidadeDose) return false
+        qtdEstoque -= quantidadeDose
+        return alterar()
+    }
+
+    fun estoqueBaixo(): Boolean {
+        return usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin
+    }
+
+    fun estoqueZerado(): Boolean {
+        return qtdEstoque <= 0.0
+    }
+
     fun validadeProxima(dataAtual: LocalDateTime = LocalDateTime.now()): Boolean {
-        val dataValidade = parseValidade() ?: return false
-        val diasRestantes = ChronoUnit.DAYS.between(dataAtual.toLocalDate(), dataValidade)
-        return diasRestantes <= 30
+        val dataVal = parseDataValidade(validade) ?: return false
+        val diasRestantes = ChronoUnit.DAYS.between(dataAtual.toLocalDate(), dataVal)
+        return diasRestantes <= diasAlertaValidade
+    }
+
+    fun calcularVolumeLiquidoMl(): Double? {
+        if (!ehLiquido || concentracaoMgMl <= 0.0) return null
+        return dosagem / concentracaoMgMl
     }
 
     fun validadeFormatada(): String {
@@ -69,20 +95,6 @@ data class Remedio(
             "${str.substring(6, 8)}/${str.substring(4, 6)}/${str.substring(0, 4)}"
         } else {
             validade.toString()
-        }
-    }
-
-    private fun parseValidade(): LocalDate? {
-        return try {
-            val str = validade.toString()
-            if (str.length != 8) return null
-            LocalDate.of(
-                str.substring(0, 4).toInt(),
-                str.substring(4, 6).toInt(),
-                str.substring(6, 8).toInt()
-            )
-        } catch (e: Exception) {
-            null
         }
     }
 }

@@ -45,7 +45,7 @@ public final class RemedioDao_Impl implements RemedioDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR ABORT INTO `remedios` (`id`,`nome`,`dosagem`,`frequenciaHoras`,`qtdEstoque`,`estoqueMin`,`validade`) VALUES (nullif(?, 0),?,?,?,?,?,?)";
+        return "INSERT OR ABORT INTO `remedios` (`id`,`nome`,`lote`,`dosagem`,`frequenciaHoras`,`qtdEstoque`,`estoqueMin`,`validade`,`diasAlertaValidade`,`usoContinuo`,`ehLiquido`,`concentracaoMgMl`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -53,11 +53,18 @@ public final class RemedioDao_Impl implements RemedioDao {
           @NonNull final Remedio entity) {
         statement.bindLong(1, entity.getId());
         statement.bindString(2, entity.getNome());
-        statement.bindLong(3, entity.getDosagem());
-        statement.bindLong(4, entity.getFrequenciaHoras());
-        statement.bindLong(5, entity.getQtdEstoque());
-        statement.bindLong(6, entity.getEstoqueMin());
-        statement.bindLong(7, entity.getValidade());
+        statement.bindString(3, entity.getLote());
+        statement.bindDouble(4, entity.getDosagem());
+        statement.bindLong(5, entity.getFrequenciaHoras());
+        statement.bindDouble(6, entity.getQtdEstoque());
+        statement.bindDouble(7, entity.getEstoqueMin());
+        statement.bindLong(8, entity.getValidade());
+        statement.bindLong(9, entity.getDiasAlertaValidade());
+        final int _tmp = entity.getUsoContinuo() ? 1 : 0;
+        statement.bindLong(10, _tmp);
+        final int _tmp_1 = entity.getEhLiquido() ? 1 : 0;
+        statement.bindLong(11, _tmp_1);
+        statement.bindDouble(12, entity.getConcentracaoMgMl());
       }
     };
     this.__deletionAdapterOfRemedio = new EntityDeletionOrUpdateAdapter<Remedio>(__db) {
@@ -77,7 +84,7 @@ public final class RemedioDao_Impl implements RemedioDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "UPDATE OR ABORT `remedios` SET `id` = ?,`nome` = ?,`dosagem` = ?,`frequenciaHoras` = ?,`qtdEstoque` = ?,`estoqueMin` = ?,`validade` = ? WHERE `id` = ?";
+        return "UPDATE OR ABORT `remedios` SET `id` = ?,`nome` = ?,`lote` = ?,`dosagem` = ?,`frequenciaHoras` = ?,`qtdEstoque` = ?,`estoqueMin` = ?,`validade` = ?,`diasAlertaValidade` = ?,`usoContinuo` = ?,`ehLiquido` = ?,`concentracaoMgMl` = ? WHERE `id` = ?";
       }
 
       @Override
@@ -85,12 +92,19 @@ public final class RemedioDao_Impl implements RemedioDao {
           @NonNull final Remedio entity) {
         statement.bindLong(1, entity.getId());
         statement.bindString(2, entity.getNome());
-        statement.bindLong(3, entity.getDosagem());
-        statement.bindLong(4, entity.getFrequenciaHoras());
-        statement.bindLong(5, entity.getQtdEstoque());
-        statement.bindLong(6, entity.getEstoqueMin());
-        statement.bindLong(7, entity.getValidade());
-        statement.bindLong(8, entity.getId());
+        statement.bindString(3, entity.getLote());
+        statement.bindDouble(4, entity.getDosagem());
+        statement.bindLong(5, entity.getFrequenciaHoras());
+        statement.bindDouble(6, entity.getQtdEstoque());
+        statement.bindDouble(7, entity.getEstoqueMin());
+        statement.bindLong(8, entity.getValidade());
+        statement.bindLong(9, entity.getDiasAlertaValidade());
+        final int _tmp = entity.getUsoContinuo() ? 1 : 0;
+        statement.bindLong(10, _tmp);
+        final int _tmp_1 = entity.getEhLiquido() ? 1 : 0;
+        statement.bindLong(11, _tmp_1);
+        statement.bindDouble(12, entity.getConcentracaoMgMl());
+        statement.bindLong(13, entity.getId());
       }
     };
   }
@@ -164,11 +178,16 @@ public final class RemedioDao_Impl implements RemedioDao {
         try {
           final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
           final int _cursorIndexOfNome = CursorUtil.getColumnIndexOrThrow(_cursor, "nome");
+          final int _cursorIndexOfLote = CursorUtil.getColumnIndexOrThrow(_cursor, "lote");
           final int _cursorIndexOfDosagem = CursorUtil.getColumnIndexOrThrow(_cursor, "dosagem");
           final int _cursorIndexOfFrequenciaHoras = CursorUtil.getColumnIndexOrThrow(_cursor, "frequenciaHoras");
           final int _cursorIndexOfQtdEstoque = CursorUtil.getColumnIndexOrThrow(_cursor, "qtdEstoque");
           final int _cursorIndexOfEstoqueMin = CursorUtil.getColumnIndexOrThrow(_cursor, "estoqueMin");
           final int _cursorIndexOfValidade = CursorUtil.getColumnIndexOrThrow(_cursor, "validade");
+          final int _cursorIndexOfDiasAlertaValidade = CursorUtil.getColumnIndexOrThrow(_cursor, "diasAlertaValidade");
+          final int _cursorIndexOfUsoContinuo = CursorUtil.getColumnIndexOrThrow(_cursor, "usoContinuo");
+          final int _cursorIndexOfEhLiquido = CursorUtil.getColumnIndexOrThrow(_cursor, "ehLiquido");
+          final int _cursorIndexOfConcentracaoMgMl = CursorUtil.getColumnIndexOrThrow(_cursor, "concentracaoMgMl");
           final List<Remedio> _result = new ArrayList<Remedio>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final Remedio _item;
@@ -176,17 +195,31 @@ public final class RemedioDao_Impl implements RemedioDao {
             _tmpId = _cursor.getInt(_cursorIndexOfId);
             final String _tmpNome;
             _tmpNome = _cursor.getString(_cursorIndexOfNome);
-            final int _tmpDosagem;
-            _tmpDosagem = _cursor.getInt(_cursorIndexOfDosagem);
+            final String _tmpLote;
+            _tmpLote = _cursor.getString(_cursorIndexOfLote);
+            final double _tmpDosagem;
+            _tmpDosagem = _cursor.getDouble(_cursorIndexOfDosagem);
             final int _tmpFrequenciaHoras;
             _tmpFrequenciaHoras = _cursor.getInt(_cursorIndexOfFrequenciaHoras);
-            final int _tmpQtdEstoque;
-            _tmpQtdEstoque = _cursor.getInt(_cursorIndexOfQtdEstoque);
-            final int _tmpEstoqueMin;
-            _tmpEstoqueMin = _cursor.getInt(_cursorIndexOfEstoqueMin);
+            final double _tmpQtdEstoque;
+            _tmpQtdEstoque = _cursor.getDouble(_cursorIndexOfQtdEstoque);
+            final double _tmpEstoqueMin;
+            _tmpEstoqueMin = _cursor.getDouble(_cursorIndexOfEstoqueMin);
             final int _tmpValidade;
             _tmpValidade = _cursor.getInt(_cursorIndexOfValidade);
-            _item = new Remedio(_tmpId,_tmpNome,_tmpDosagem,_tmpFrequenciaHoras,_tmpQtdEstoque,_tmpEstoqueMin,_tmpValidade);
+            final int _tmpDiasAlertaValidade;
+            _tmpDiasAlertaValidade = _cursor.getInt(_cursorIndexOfDiasAlertaValidade);
+            final boolean _tmpUsoContinuo;
+            final int _tmp;
+            _tmp = _cursor.getInt(_cursorIndexOfUsoContinuo);
+            _tmpUsoContinuo = _tmp != 0;
+            final boolean _tmpEhLiquido;
+            final int _tmp_1;
+            _tmp_1 = _cursor.getInt(_cursorIndexOfEhLiquido);
+            _tmpEhLiquido = _tmp_1 != 0;
+            final double _tmpConcentracaoMgMl;
+            _tmpConcentracaoMgMl = _cursor.getDouble(_cursorIndexOfConcentracaoMgMl);
+            _item = new Remedio(_tmpId,_tmpNome,_tmpLote,_tmpDosagem,_tmpFrequenciaHoras,_tmpQtdEstoque,_tmpEstoqueMin,_tmpValidade,_tmpDiasAlertaValidade,_tmpUsoContinuo,_tmpEhLiquido,_tmpConcentracaoMgMl);
             _result.add(_item);
           }
           return _result;
@@ -213,30 +246,82 @@ public final class RemedioDao_Impl implements RemedioDao {
         try {
           final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
           final int _cursorIndexOfNome = CursorUtil.getColumnIndexOrThrow(_cursor, "nome");
+          final int _cursorIndexOfLote = CursorUtil.getColumnIndexOrThrow(_cursor, "lote");
           final int _cursorIndexOfDosagem = CursorUtil.getColumnIndexOrThrow(_cursor, "dosagem");
           final int _cursorIndexOfFrequenciaHoras = CursorUtil.getColumnIndexOrThrow(_cursor, "frequenciaHoras");
           final int _cursorIndexOfQtdEstoque = CursorUtil.getColumnIndexOrThrow(_cursor, "qtdEstoque");
           final int _cursorIndexOfEstoqueMin = CursorUtil.getColumnIndexOrThrow(_cursor, "estoqueMin");
           final int _cursorIndexOfValidade = CursorUtil.getColumnIndexOrThrow(_cursor, "validade");
+          final int _cursorIndexOfDiasAlertaValidade = CursorUtil.getColumnIndexOrThrow(_cursor, "diasAlertaValidade");
+          final int _cursorIndexOfUsoContinuo = CursorUtil.getColumnIndexOrThrow(_cursor, "usoContinuo");
+          final int _cursorIndexOfEhLiquido = CursorUtil.getColumnIndexOrThrow(_cursor, "ehLiquido");
+          final int _cursorIndexOfConcentracaoMgMl = CursorUtil.getColumnIndexOrThrow(_cursor, "concentracaoMgMl");
           final Remedio _result;
           if (_cursor.moveToFirst()) {
             final int _tmpId;
             _tmpId = _cursor.getInt(_cursorIndexOfId);
             final String _tmpNome;
             _tmpNome = _cursor.getString(_cursorIndexOfNome);
-            final int _tmpDosagem;
-            _tmpDosagem = _cursor.getInt(_cursorIndexOfDosagem);
+            final String _tmpLote;
+            _tmpLote = _cursor.getString(_cursorIndexOfLote);
+            final double _tmpDosagem;
+            _tmpDosagem = _cursor.getDouble(_cursorIndexOfDosagem);
             final int _tmpFrequenciaHoras;
             _tmpFrequenciaHoras = _cursor.getInt(_cursorIndexOfFrequenciaHoras);
-            final int _tmpQtdEstoque;
-            _tmpQtdEstoque = _cursor.getInt(_cursorIndexOfQtdEstoque);
-            final int _tmpEstoqueMin;
-            _tmpEstoqueMin = _cursor.getInt(_cursorIndexOfEstoqueMin);
+            final double _tmpQtdEstoque;
+            _tmpQtdEstoque = _cursor.getDouble(_cursorIndexOfQtdEstoque);
+            final double _tmpEstoqueMin;
+            _tmpEstoqueMin = _cursor.getDouble(_cursorIndexOfEstoqueMin);
             final int _tmpValidade;
             _tmpValidade = _cursor.getInt(_cursorIndexOfValidade);
-            _result = new Remedio(_tmpId,_tmpNome,_tmpDosagem,_tmpFrequenciaHoras,_tmpQtdEstoque,_tmpEstoqueMin,_tmpValidade);
+            final int _tmpDiasAlertaValidade;
+            _tmpDiasAlertaValidade = _cursor.getInt(_cursorIndexOfDiasAlertaValidade);
+            final boolean _tmpUsoContinuo;
+            final int _tmp;
+            _tmp = _cursor.getInt(_cursorIndexOfUsoContinuo);
+            _tmpUsoContinuo = _tmp != 0;
+            final boolean _tmpEhLiquido;
+            final int _tmp_1;
+            _tmp_1 = _cursor.getInt(_cursorIndexOfEhLiquido);
+            _tmpEhLiquido = _tmp_1 != 0;
+            final double _tmpConcentracaoMgMl;
+            _tmpConcentracaoMgMl = _cursor.getDouble(_cursorIndexOfConcentracaoMgMl);
+            _result = new Remedio(_tmpId,_tmpNome,_tmpLote,_tmpDosagem,_tmpFrequenciaHoras,_tmpQtdEstoque,_tmpEstoqueMin,_tmpValidade,_tmpDiasAlertaValidade,_tmpUsoContinuo,_tmpEhLiquido,_tmpConcentracaoMgMl);
           } else {
             _result = null;
+          }
+          return _result;
+        } finally {
+          _cursor.close();
+          _statement.release();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object contarPorNome(final String nome, final int idIgnorar,
+      final Continuation<? super Integer> $completion) {
+    final String _sql = "SELECT COUNT(*) FROM remedios WHERE LOWER(TRIM(nome)) = LOWER(TRIM(?)) AND id != ?";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 2);
+    int _argIndex = 1;
+    _statement.bindString(_argIndex, nome);
+    _argIndex = 2;
+    _statement.bindLong(_argIndex, idIgnorar);
+    final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
+    return CoroutinesRoom.execute(__db, false, _cancellationSignal, new Callable<Integer>() {
+      @Override
+      @NonNull
+      public Integer call() throws Exception {
+        final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
+        try {
+          final Integer _result;
+          if (_cursor.moveToFirst()) {
+            final int _tmp;
+            _tmp = _cursor.getInt(0);
+            _result = _tmp;
+          } else {
+            _result = 0;
           }
           return _result;
         } finally {

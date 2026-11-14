@@ -11,7 +11,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import com.farmacia.app.control.ControleDose
 import com.farmacia.app.control.ControleRemedio
+import com.farmacia.app.service.ServicoNotificacao
+import kotlinx.coroutines.launch
 
 enum class AbaMenu(val titulo: String, val icone: ImageVector) {
     DOSES("Doses", Icons.Default.CheckCircle),
@@ -21,11 +25,14 @@ enum class AbaMenu(val titulo: String, val icone: ImageVector) {
 
 @Composable
 fun TelaPrincipal() {
-    // Inicia na aba Remédios onde o UC01 já está implementado
-    var abaSelecionada by remember { mutableStateOf(AbaMenu.REMEDIOS) }
+    val context = LocalContext.current
+    var abaSelecionada by remember { mutableStateOf(AbaMenu.DOSES) }
     val controleRemedio = remember { ControleRemedio() }
+    val controleDose = remember {
+        ControleDose(ServicoNotificacao(context.applicationContext))
+    }
+    val scope = rememberCoroutineScope()
 
-    // Esconde o menu inferior quando um formulário interno estiver aberto
     val exibirBarraInferior = !(abaSelecionada == AbaMenu.REMEDIOS && controleRemedio.exibindoFormulario)
 
     Scaffold(
@@ -46,7 +53,13 @@ fun TelaPrincipal() {
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
             when (abaSelecionada) {
-                AbaMenu.DOSES -> FronteiraDoses()
+                AbaMenu.DOSES -> FronteiraDoses(
+                    controle = controleDose,
+                    onIrParaAtualizarEstoque = { remedioId ->
+                        abaSelecionada = AbaMenu.REMEDIOS
+                        scope.launch { controleRemedio.irParaAlteracao(remedioId) }
+                    }
+                )
                 AbaMenu.REMEDIOS -> FronteiraRemedios(controle = controleRemedio)
                 AbaMenu.LEMBRETES -> FronteiraLembretes()
             }

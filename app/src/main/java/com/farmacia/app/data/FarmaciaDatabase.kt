@@ -4,15 +4,17 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import com.farmacia.app.model.Dose
 import com.farmacia.app.model.Remedio
 
 @Database(
-    entities = [Remedio::class],
-    version = 1,
+    entities = [Remedio::class, Dose::class],
+    version = 3,
     exportSchema = false
 )
 abstract class FarmaciaDatabase : RoomDatabase() {
     abstract fun remedioDao(): RemedioDao
+    abstract fun doseDao(): DoseDao
 
     companion object {
         @Volatile
@@ -34,9 +36,11 @@ abstract class FarmaciaDatabase : RoomDatabase() {
             }
         }
 
-        fun dao(): RemedioDao {
-            return INSTANCE?.remedioDao()
+        fun instance(): FarmaciaDatabase {
+            return INSTANCE
                 ?: throw IllegalStateException("FarmaciaDatabase.init() precisa ser chamado na MainActivity.")
         }
+
+        fun dao(): RemedioDao = instance().remedioDao()
     }
 }

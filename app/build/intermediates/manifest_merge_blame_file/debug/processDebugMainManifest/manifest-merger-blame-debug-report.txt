@@ -25,8 +25,8 @@
 18-->[androidx.core:core:1.15.0] /home/ljr/.gradle/caches/8.10.2/transforms/c7a8b4ab57afef8932c1fa67ddc102bb/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
 19        android:debuggable="true"
 20        android:extractNativeLibs="false"
-21        android:label="Farmácia Pessoal"
-21-->/home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:5:9-41
+21        android:label="Minha Farma"
+21-->/home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:5:9-36
 22        android:theme="@android:style/Theme.Material.Light.NoActionBar" >
 22-->/home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:6:9-72
 23        <activity

@@ -79,7 +79,7 @@ MERGED from [androidx.versionedparcelable:versionedparcelable:1.1.1] /home/ljr/.
 	android:appComponentFactory
 		ADDED from [androidx.core:core:1.15.0] /home/ljr/.gradle/caches/8.10.2/transforms/c7a8b4ab57afef8932c1fa67ddc102bb/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
 	android:label
-		ADDED from /home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:5:9-41
+		ADDED from /home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:5:9-36
 	android:theme
 		ADDED from /home/ljr/farmacia-app/app/src/main/AndroidManifest.xml:6:9-72
 activity#com.farmacia.app.MainActivity

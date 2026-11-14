@@ -5,9 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.farmacia.app.data.FarmaciaDatabase
 import com.farmacia.app.model.Remedio
+import java.time.LocalDate
 
 class ControleRemedio {
-    // Estados observados pela Fronteira (F - CADASTRAR_REMÉDIO)
     var listaRemedios by mutableStateOf<List<Remedio>>(emptyList())
         private set
 
@@ -20,103 +20,126 @@ class ControleRemedio {
     var remedioEmEdicao by mutableStateOf<Remedio?>(null)
         private set
 
-    // + carregarRemedios() : List<Remedio>
     suspend fun carregarRemedios(): List<Remedio> {
         val lista = FarmaciaDatabase.dao().listarTodos()
         listaRemedios = lista
         return lista
     }
 
-    // + irParaCadastro() : void (Passo 2 e 3 do SD01)
     fun irParaCadastro() {
         remedioEmEdicao = null
         mensagemAtual = null
         exibindoFormulario = true
     }
 
-    // + irParaAlteracao(id : int) : void
     suspend fun irParaAlteracao(id: Int) {
-        remedioEmEdicao = buscarRemedio(id)
-        if (remedioEmEdicao != null) {
+        mensagemAtual = null
+        val encontrado = buscarRemedio(id)
+        if (encontrado != null) {
+            remedioEmEdicao = encontrado
             exibindoFormulario = true
+        } else {
+            mensagemAtual = "Remédio não encontrado."
         }
     }
 
-    // + irParaDelecao(id : int) : void
     suspend fun irParaDelecao(id: Int) {
         executarDelecao(id)
     }
 
-    // + executarDelecao(id : int) : boolean
     suspend fun executarDelecao(id: Int): Boolean {
         val remedio = buscarRemedio(id) ?: return false
         val removido = remedio.deletar()
         if (removido) {
             carregarRemedios()
-            mensagemAtual = "Remédio '${remedio.nome}' removido."
+            mensagemAtual = "Remédio '${remedio.nome}' e lembretes associados removidos."
         }
         return removido
     }
 
-    // + notificarSucesso() : void (Passo 8 do SD01)
-    fun notificarSucesso() {
-        mensagemAtual = "Remédio cadastrado com sucesso!"
+    fun notificarSucesso(mensagem: String = "Remédio cadastrado com sucesso!") {
+        mensagemAtual = mensagem
     }
 
-    // + buscarRemedio(id : int) : Remedio
     suspend fun buscarRemedio(id: Int): Remedio? {
         return Remedio.gerenciar(id)
     }
 
-    // + validarDados(remedio : Remedio) : boolean (Passo 6 do SD01)
     fun validarDados(remedio: Remedio): Boolean {
-        if (remedio.nome.isBlank()) return false
-        if (remedio.dosagem <= 0) return false
-        if (remedio.frequenciaHoras <= 0) return false
-        if (remedio.qtdEstoque < 0) return false
-        if (remedio.estoqueMin < 0) return false
-        if (remedio.validade.toString().length != 8) return false
-        return true
+        return obterErroValidacao(remedio) == null
     }
 
-    // + cadastrarRemedio(remedio : Remedio) : boolean (Passos 5 a 10 do SD01)
+    private fun obterErroValidacao(remedio: Remedio): String? {
+        if (remedio.nome.isBlank()) return "Informe o nome do remédio (RN02)."
+        if (remedio.lote.isBlank()) return "Informe o lote do medicamento (RF09/RN02)."
+        if (remedio.dosagem <= 0.0) return "A dosagem deve ser um número positivo (RN07)."
+        if (remedio.frequenciaHoras <= 0) return "Informe uma frequência em horas válida."
+        if (remedio.qtdEstoque < 0.0 || remedio.estoqueMin < 0.0) {
+            return "O estoque e o estoque mínimo não podem ser negativos (RN07)."
+        }
+        if (remedio.diasAlertaValidade <= 0) {
+            return "Os dias de antecedência do alerta devem ser maiores que zero."
+        }
+        if (remedio.ehLiquido && remedio.concentracaoMgMl <= 0.0) {
+            return "Informe a concentração (mg/ml) do medicamento líquido (RF11)."
+        }
+        val dataVal = Remedio.parseDataValidade(remedio.validade)
+            ?: return "Data de validade inválida. Use o formato DD/MM/AAAA."
+        if (dataVal.isBefore(LocalDate.now())) {
+            return "Não é permitido salvar remédio com validade vencida (RN01)."
+        }
+        return null
+    }
+
     suspend fun cadastrarRemedio(remedio: Remedio): Boolean {
-        // Passo 6: validarDados(remedio)
-        if (!validarDados(remedio)) {
-            // Bloco alt [False] -> Passo 10: exibirMensagem(mensagem)
-            mensagemAtual = "Dados inválidos: preencha nome, valores numéricos e validade (DD/MM/AAAA)."
+        val erro = obterErroValidacao(remedio)
+        if (erro != null) {
+            mensagemAtual = erro
             return false
         }
 
-        // Passo 7: cadastrar() na Entidade E - REMÉDIO
-        val salvo = remedio.cadastrar()
+        val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = 0)
+        if (duplicados > 0) {
+            mensagemAtual = "Já existe um remédio cadastrado com o nome '${remedio.nome}' (RN03)."
+            return false
+        }
 
+        val salvo = remedio.cadastrar()
         return if (salvo) {
-            // Bloco alt [True] -> Passo 8: notificarSucesso() e Passo 9: exibirMensagem(mensagem)
-            notificarSucesso()
+            notificarSucesso("Remédio '${remedio.nome}' cadastrado com sucesso!")
             carregarRemedios()
             exibindoFormulario = false
             true
         } else {
-            // Bloco alt [False] -> Passo 10: exibirMensagem(mensagem)
             mensagemAtual = "Erro ao gravar o remédio no banco local."
             false
         }
     }
 
-    // + alterarRemedio(remedio : Remedio) : boolean
     suspend fun alterarRemedio(remedio: Remedio): Boolean {
-        if (!validarDados(remedio)) {
-            mensagemAtual = "Dados inválidos para alteração."
+        val erro = obterErroValidacao(remedio)
+        if (erro != null) {
+            mensagemAtual = erro
             return false
         }
-        val alterado = remedio.alterar()
-        if (alterado) {
-            carregarRemedios()
-            exibindoFormulario = false
-            mensagemAtual = "Remédio atualizado com sucesso!"
+
+        val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = remedio.id)
+        if (duplicados > 0) {
+            mensagemAtual = "Já existe outro remédio cadastrado com o nome '${remedio.nome}' (RN03)."
+            return false
         }
-        return alterado
+
+        val alterado = remedio.alterar()
+        return if (alterado) {
+            notificarSucesso("Remédio '${remedio.nome}' atualizado com sucesso!")
+            carregarRemedios()
+            remedioEmEdicao = null
+            exibindoFormulario = false
+            true
+        } else {
+            mensagemAtual = "Erro ao atualizar o remédio no banco local."
+            false
+        }
     }
 
     fun cancelarFormulario() {

@@ -11,6 +11,9 @@ interface RemedioDao {
     @Query("SELECT * FROM remedios WHERE id = :id LIMIT 1")
     suspend fun buscarPorId(id: Int): Remedio?
 
+    @Query("SELECT COUNT(*) FROM remedios WHERE LOWER(TRIM(nome)) = LOWER(TRIM(:nome)) AND id != :idIgnorar")
+    suspend fun contarPorNome(nome: String, idIgnorar: Int = 0): Int
+
     @Insert
     suspend fun inserir(remedio: Remedio): Long
 

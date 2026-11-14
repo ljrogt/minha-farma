@@ -18,7 +18,7 @@
         android:appComponentFactory="androidx.core.app.CoreComponentFactory"
         android:debuggable="true"
         android:extractNativeLibs="false"
-        android:label="Farmácia Pessoal"
+        android:label="Minha Farma"
         android:theme="@android:style/Theme.Material.Light.NoActionBar" >
         <activity
             android:name="com.farmacia.app.MainActivity"
