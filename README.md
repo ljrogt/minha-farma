@@ -6,15 +6,15 @@ Aplicativo Android nativo desenvolvido em **Kotlin** e **Jetpack Compose** para 
 
 ## Principais Funcionalidades
 
-* **Gestão de Medicamentos (`UC01`, `UC02`, `UC05`, `UC06`):** Cadastro completo com nome, lote, dosagem (valores inteiros e fracionários), frequência em horas, estoque atual, estoque mínimo, data de validade, antecedência personalizável de alerta e marcação de uso contínuo.
-* **Cálculo Automático para Líquidos (`RF11`):** Converte automaticamente a dosagem prescrita (`mg`) para o volume a administrar (`ml`) a partir da concentração (`mg/ml`) informada no cadastro.
-* **Controle de Doses e Histórico (`UC03`, `UC04`, `RF08`):**
+* **Gestão de Medicamentos:** Cadastro completo com nome, lote, dosagem (valores inteiros e fracionários), frequência em horas, estoque atual, estoque mínimo, data de validade, antecedência personalizável de alerta e marcação de uso contínuo.
+* **Cálculo Automático para Líquidos:** Converte automaticamente a dosagem prescrita (`mg`) para o volume a administrar (`ml`) a partir da concentração (`mg/ml`) informada no cadastro.
+* **Controle de Doses e Histórico:**
   * Confirmação de tomada com baixa automática no estoque e agendamento da dose seguinte.
-  * Bloqueio de baixa quando o estoque está nulo ou insuficiente (`RN04`), com atalho direto para reposição.
-  * Adiamento flexível (`5`, `10`, `15`, `30` ou `60` minutos) limitado a no máximo **3 adiamentos por dose** (`RN06`).
+  * Bloqueio de baixa quando o estoque está nulo ou insuficiente, com atalho direto para reposição.
+  * Adiamento flexível (`5`, `10`, `15`, `30` ou `60` minutos) limitado a no máximo **3 adiamentos por dose**.
   * Edição, exclusão e histórico completo de doses tomadas, adiadas e pendentes (preservado mesmo se o medicamento for excluído).
-* **Agendamento de Lembretes (`UC07` a `UC10`):** Configuração por horário fixo, intervalo em horas ou dias da semana, duração do tratamento em dias, filtro por medicamento e exclusão individual ou em lote.
-* **Notificações Locais com Ações Rápidas (`UC11`):** Disparos em segundo plano via `AlarmManager` e `BroadcastReceiver` com botões **Tomar** e **Adiar 15m** diretamente na barra de notificações do Android.
+* **Agendamento de Lembretes:** Configuração por horário fixo, intervalo em horas ou dias da semana, duração do tratamento em dias, filtro por medicamento e exclusão individual ou em lote.
+* **Notificações Locais com Ações Rápidas:** Disparos em segundo plano via `AlarmManager` e `BroadcastReceiver` com botões **Tomar** e **Adiar 15m** diretamente na barra de notificações do Android.
 
 ---
 
