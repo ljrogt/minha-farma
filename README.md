@@ -44,6 +44,7 @@ app/src/main/java/com/farmacia/app/
 * JDK 17+
 * Android SDK (`platform-tools` / `adb` configurado no `PATH`)
 * Dispositivo Android físico com Depuração ativada (ou emulador)
+* Dispositivo Android conectado com o pc (verifique com adb devices, caso não esteja use adb pair, ou adb connect para continuar)
 
 ### Build e Deploy
 ```bash
@@ -62,7 +63,7 @@ adb shell monkey -p com.farmacia.app -c android.intent.category.LAUNCHER 1
 
 ## Documentação Técnica (Wiki)
 
-A documentação detalhada de engenharia de software — incluindo **Arquitetura BCE**, **Modelo de Dados**, **Requisitos Funcionais/Não Funcionais**, **Regras de Negócio**, **ADRs** e **Matriz de Rastreabilidade** — está disponível na **[Wiki do Projeto](../../wiki)**.
+A documentação detalhada de engenharia de software, incluindo **Arquitetura BCE**, **Modelo de Dados**, **Requisitos Funcionais/Não Funcionais**, **Regras de Negócio**, **ADRs** e **Matriz de Rastreabilidade**, está disponível na **[Wiki do Projeto](../../wiki)**.
 
 ---
 
