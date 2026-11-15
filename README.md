@@ -100,3 +100,12 @@ Como o arquivo `local.properties` é ignorado pelo Git, execute os passos abaixo
 | `SDK location not found` | Falta do `local.properties` ou da variável `ANDROID_HOME`. | Crie `local.properties` com `sdk.dir=$HOME/Android/Sdk`. |
 | `BUG! exception` ou falha com versão `25.x` | Sistema usando JDK 25 por padrão. | Configure `org.gradle.java.home` apontando para o **JDK 17** no `~/.gradle/gradle.properties`. |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | App já instalado no aparelho com chave de debug de outro PC. | Remova a versão anterior com `adb uninstall com.farmacia.app` antes de rodar `./gradlew installDebug`. |
+
+## Como Contribuir
+
+Antes de criar uma branch ou abrir um Pull Request, leia atentamente **[Guia de Contribuição (CONTRIBUTING.md)](CONTRIBUTING.md)** para conferir:
+
+* Configuração obrigatória de nome e e-mail no Git;
+* Padrão de nomenclatura de branches (`feat/`, `fix/`, `refactor/`, `docs/`);
+* Regras da arquitetura **BCE (Boundary-Control-Entity)** com Jetpack Compose e Room;
+* Padrão de título, descrição e checklist obrigatório para Pull Requests.
