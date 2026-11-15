@@ -133,7 +133,7 @@ class ControleDose(
         val dose = db.doseDao().buscarPorId(idDose) ?: return false
 
         if (dose.qtdAdiamentos >= 3) {
-            mensagemAtual = "Limite de 3 adiamentos atingido (RN06). Por favor, tome a dose."
+            mensagemAtual = "Limite de 3 adiamentos atingido. Por favor, tome a dose."
             return false
         }
 

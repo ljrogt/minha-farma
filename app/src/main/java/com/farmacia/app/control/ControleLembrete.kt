@@ -171,10 +171,10 @@ class ControleLembrete(
     }
 
     private fun obterErroValidacao(lembrete: Lembrete): String? {
-        if (lembrete.remedioId <= 0) return "Selecione um remédio cadastrado (UC07 - A1)."
-        if (lembrete.horario.isBlank()) return "Informe o horário do lembrete (UC07 - A1)."
-        if (lembrete.tipo.isBlank()) return "Selecione o tipo de agendamento (RF05)."
-        if (lembrete.qtdDias <= 0) return "A duração do tratamento deve ser de pelo menos 1 dia (UC07 - A2)."
+        if (lembrete.remedioId <= 0) return "Selecione um remédio cadastrado."
+        if (lembrete.horario.isBlank()) return "Informe o horário do lembrete."
+        if (lembrete.tipo.isBlank()) return "Selecione o tipo de agendamento."
+        if (lembrete.qtdDias <= 0) return "A duração do tratamento deve ser de pelo menos 1 dia."
 
         val horarioValido = try {
             LocalTime.parse(lembrete.horario, DateTimeFormatter.ofPattern("HH:mm"))
@@ -183,7 +183,7 @@ class ControleLembrete(
             false
         }
         if (!horarioValido) {
-            return "Horário inválido. Use o formato HH:mm, ex: 08:30 (UC07 - A2)."
+            return "Horário inválido. Use o formato HH:mm, ex: 08:30."
         }
 
         return null
@@ -267,9 +267,9 @@ class ControleLembrete(
         val semEstoque = remedio.estoqueZerado()
 
         return when {
-            vencido && semEstoque -> "O medicamento '${remedio.nome}' está vencido (RN01) e com estoque zerado (RN04)."
-            vencido -> "O medicamento '${remedio.nome}' está com a validade vencida (RN01)."
-            semEstoque -> "O medicamento '${remedio.nome}' está com estoque zerado (RN04)."
+            vencido && semEstoque -> "O medicamento '${remedio.nome}' está vencido e com estoque zerado."
+            vencido -> "O medicamento '${remedio.nome}' está com a validade vencida."
+            semEstoque -> "O medicamento '${remedio.nome}' está com estoque zerado."
             else -> null
         }
     }

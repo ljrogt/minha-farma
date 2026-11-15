@@ -60,7 +60,7 @@ class NotificacaoReceiver : BroadcastReceiver() {
                                 DadosNotificacao(
                                     idNotificacao = 8000 + idDose,
                                     tipoEvento = "ESTOQUE_BAIXO",
-                                    titulo = "Estoque Insuficiente (RN04)",
+                                    titulo = "Estoque Insuficiente",
                                     mensagem = "Não foi possível dar baixa em '${controleDose.remedioSemEstoqueNome}'. Toque para atualizar o estoque.",
                                     idRemedio = controleDose.remedioSemEstoqueId ?: 0
                                 )
@@ -81,7 +81,7 @@ class NotificacaoReceiver : BroadcastReceiver() {
                                 DadosNotificacao(
                                     idNotificacao = 8500 + idDose,
                                     tipoEvento = "DOSE",
-                                    titulo = "Limite de Adiamentos Atingido (RN06)",
+                                    titulo = "Limite de Adiamentos Atingido",
                                     mensagem = controleDose.mensagemAtual ?: "Esta dose já foi adiada 3 vezes. Tome a dose.",
                                     idDose = idDose
                                 )

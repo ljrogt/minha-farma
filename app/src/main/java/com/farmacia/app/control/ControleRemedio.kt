@@ -70,23 +70,23 @@ class ControleRemedio {
     }
 
     private fun obterErroValidacao(remedio: Remedio): String? {
-        if (remedio.nome.isBlank()) return "Informe o nome do remédio (RN02)."
-        if (remedio.lote.isBlank()) return "Informe o lote do medicamento (RF09/RN02)."
-        if (remedio.dosagem <= 0.0) return "A dosagem deve ser um número positivo (RN07)."
+        if (remedio.nome.isBlank()) return "Informe o nome do remédio."
+        if (remedio.lote.isBlank()) return "Informe o lote do medicamento."
+        if (remedio.dosagem <= 0.0) return "A dosagem deve ser um número positivo."
         if (remedio.frequenciaHoras <= 0) return "Informe uma frequência em horas válida."
         if (remedio.qtdEstoque < 0.0 || remedio.estoqueMin < 0.0) {
-            return "O estoque e o estoque mínimo não podem ser negativos (RN07)."
+            return "O estoque e o estoque mínimo não podem ser negativos."
         }
         if (remedio.diasAlertaValidade <= 0) {
             return "Os dias de antecedência do alerta devem ser maiores que zero."
         }
         if (remedio.ehLiquido && remedio.concentracaoMgMl <= 0.0) {
-            return "Informe a concentração (mg/ml) do medicamento líquido (RF11)."
+            return "Informe a concentração (mg/ml) do medicamento líquido."
         }
         val dataVal = Remedio.parseDataValidade(remedio.validade)
             ?: return "Data de validade inválida. Use o formato DD/MM/AAAA."
         if (dataVal.isBefore(LocalDate.now())) {
-            return "Não é permitido salvar remédio com validade vencida (RN01)."
+            return "Não é permitido salvar remédio com validade vencida."
         }
         return null
     }
@@ -100,7 +100,7 @@ class ControleRemedio {
 
         val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = 0)
         if (duplicados > 0) {
-            mensagemAtual = "Já existe um remédio cadastrado com o nome '${remedio.nome}' (RN03)."
+            mensagemAtual = "Já existe um remédio cadastrado com o nome '${remedio.nome}'."
             return false
         }
 
@@ -125,7 +125,7 @@ class ControleRemedio {
 
         val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = remedio.id)
         if (duplicados > 0) {
-            mensagemAtual = "Já existe outro remédio cadastrado com o nome '${remedio.nome}' (RN03)."
+            mensagemAtual = "Já existe outro remédio cadastrado com o nome '${remedio.nome}'."
             return false
         }
 

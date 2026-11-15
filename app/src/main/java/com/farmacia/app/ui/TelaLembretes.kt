@@ -111,7 +111,7 @@ fun FronteiraLembretes(controle: ControleLembrete) {
             onDismissRequest = { cancelarExclusao() },
             title = {
                 Text(
-                    if (controle.avisoDosePendenteNaDelecao) "Atenção: Dose Pendente (UC10)"
+                    if (controle.avisoDosePendenteNaDelecao) "Atenção: Dose Pendente"
                     else if (qtd > 1) "Apagar $qtd Lembretes"
                     else "Apagar Lembrete"
                 )
@@ -310,7 +310,7 @@ private fun ExibirFormularioLembrete(
                 alertaConfirmacaoA3 = null
                 lembretePendenteConfirmacao = null
             },
-            title = { Text("Atenção (UC07 - Alerta)") },
+            title = { Text("Atenção") },
             text = { Text("${alertaConfirmacaoA3}\n\nDeseja cadastrar o lembrete mesmo assim?") },
             confirmButton = {
                 TextButton(
@@ -363,7 +363,7 @@ private fun ExibirFormularioLembrete(
         remedioAtual?.calcularVolumeLiquidoMl()?.let { volumeMl ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Dose líquida calculada (RF11): ${Remedio.formatarDecimal(volumeMl)} ml por tomada",
+                    text = "Dose líquida calculada: ${Remedio.formatarDecimal(volumeMl)} ml por tomada",
                     modifier = Modifier.padding(12.dp),
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -371,7 +371,7 @@ private fun ExibirFormularioLembrete(
             }
         }
 
-        Text("2. Tipo de Agendamento (RF05)", fontWeight = FontWeight.Bold)
+        Text("2. Tipo de Agendamento", fontWeight = FontWeight.Bold)
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

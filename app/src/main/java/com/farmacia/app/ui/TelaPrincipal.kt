@@ -28,10 +28,13 @@ import com.farmacia.app.service.AvisoNotificacao
 import com.farmacia.app.service.NotificacaoReceiver
 import com.farmacia.app.service.ServicoNotificacao
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
 
 enum class AbaMenu(val titulo: String, val icone: ImageVector) {
-    DOSES("Doses", Icons.Default.CheckCircle),
-    REMEDIOS("Remédios", Icons.Default.Favorite),
+    DOSES("Doses", Icons.Default.Schedule),
+    REMEDIOS("Remédios", Icons.Default.Medication),
     LEMBRETES("Lembretes", Icons.Default.Notifications)
 }
 
