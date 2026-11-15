@@ -1,6 +1,5 @@
 # Guia de Contribuição — Minha Farma
 
-Obrigado por contribuir com o projeto! Para manter o código organizado e evitar conflitos na branch principal, siga as regras abaixo.
 
 ## 1. Configuração Inicial do Git
 
@@ -77,3 +76,18 @@ Ao abrir um Pull Request (ou escrever a mensagem final do merge), preencha a des
 ## Evidências (se houver mudança visual)
 <!-- Cole aqui prints da tela ou logs relevantes, caso tenha alterado interfaces. -->
 ```
+
+## 7. Padrão de Título do Pull Request / Merge
+
+O título do Pull Request deve seguir o formato **`tipo(camada): descrição curta no imperativo`**, pois ele será usado como o registro oficial no histórico da branch `master`:
+
+* **Tipos:** `feat`, `fix`, `refactor`, `docs`, `chore`
+* **Camadas (opcional):** `ui`, `control`, `entity`, `build`
+
+**Exemplos válidos:**
+* `feat(ui): adiciona formulario de cadastro de remedios`
+* `fix(entity): corrige consulta de doses pendentes no Room`
+* `refactor(control): extrai calculo de intervalo para caso de uso`
+* `docs: atualiza instrucoes no README`
+
+**Evite:** títulos genéricos como `"ajustes"`, `"correcao"` ou `"update"`.

@@ -41,10 +41,10 @@ com.farmacia.app-animation-release-39 /home/ljr/.gradle/caches/8.10.2/transforms
 com.farmacia.app-lifecycle-runtime-ktx-release-40 /home/ljr/.gradle/caches/8.10.2/transforms/f49ec08a6f508cc0ee8eec5d3bb3f27c/transformed/lifecycle-runtime-ktx-release/res
 com.farmacia.app-annotation-experimental-1.4.1-41 /home/ljr/.gradle/caches/8.10.2/transforms/fd55dda64d308ab8df6c5791b3136fbf/transformed/annotation-experimental-1.4.1/res
 com.farmacia.app-material-icons-extended-release-42 /home/ljr/.gradle/caches/8.10.2/transforms/fdcd564c823a0c29c3e45c66b317f7bf/transformed/material-icons-extended-release/res
-com.farmacia.app-pngs-43 /home/ljr/minha-farma/app/build/generated/res/pngs/debug
-com.farmacia.app-resValues-44 /home/ljr/minha-farma/app/build/generated/res/resValues/debug
-com.farmacia.app-packageDebugResources-45 /home/ljr/minha-farma/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
-com.farmacia.app-packageDebugResources-46 /home/ljr/minha-farma/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
-com.farmacia.app-debug-47 /home/ljr/minha-farma/app/build/intermediates/merged_res/debug/mergeDebugResources
-com.farmacia.app-debug-48 /home/ljr/minha-farma/app/src/debug/res
-com.farmacia.app-main-49 /home/ljr/minha-farma/app/src/main/res
+com.farmacia.app-pngs-43 /home/ljr/projetoMPS/minha-farma/app/build/generated/res/pngs/debug
+com.farmacia.app-resValues-44 /home/ljr/projetoMPS/minha-farma/app/build/generated/res/resValues/debug
+com.farmacia.app-packageDebugResources-45 /home/ljr/projetoMPS/minha-farma/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.farmacia.app-packageDebugResources-46 /home/ljr/projetoMPS/minha-farma/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.farmacia.app-debug-47 /home/ljr/projetoMPS/minha-farma/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.farmacia.app-debug-48 /home/ljr/projetoMPS/minha-farma/app/src/debug/res
+com.farmacia.app-main-49 /home/ljr/projetoMPS/minha-farma/app/src/main/res
