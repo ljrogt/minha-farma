@@ -1,6 +1,5 @@
 # Guia de Contribuição — Minha Farma
 
-Obrigado por contribuir com o projeto! Para manter o código organizado e evitar conflitos na branch principal, siga as regras abaixo.
 
 ## 1. Configuração Inicial do Git
 

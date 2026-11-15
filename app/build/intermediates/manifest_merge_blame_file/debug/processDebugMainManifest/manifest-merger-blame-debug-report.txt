@@ -9,8 +9,8 @@
 9        android:targetSdkVersion="35" />
 10
 11    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-11-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:4:5-77
-11-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:4:22-74
+11-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:4:5-77
+11-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:4:22-74
 12
 13    <permission
 13-->[androidx.core:core:1.15.0] /home/ljr/.gradle/caches/8.10.2/transforms/c7a8b4ab57afef8932c1fa67ddc102bb/transformed/core-1.15.0/AndroidManifest.xml:22:5-24:47
@@ -24,41 +24,41 @@
 17-->[androidx.core:core:1.15.0] /home/ljr/.gradle/caches/8.10.2/transforms/c7a8b4ab57afef8932c1fa67ddc102bb/transformed/core-1.15.0/AndroidManifest.xml:26:22-94
 18
 19    <application
-19-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:6:5-24:19
+19-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:6:5-24:19
 20        android:appComponentFactory="androidx.core.app.CoreComponentFactory"
 20-->[androidx.core:core:1.15.0] /home/ljr/.gradle/caches/8.10.2/transforms/c7a8b4ab57afef8932c1fa67ddc102bb/transformed/core-1.15.0/AndroidManifest.xml:28:18-86
 21        android:debuggable="true"
 22        android:extractNativeLibs="false"
 23        android:label="Minha Farma"
-23-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:7:9-36
+23-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:7:9-36
 24        android:theme="@android:style/Theme.Material.Light.NoActionBar" >
-24-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:8:9-72
+24-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:8:9-72
 25        <activity
-25-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:10:9-18:20
+25-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:10:9-18:20
 26            android:name="com.farmacia.app.MainActivity"
-26-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:11:13-41
+26-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:11:13-41
 27            android:exported="true"
-27-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:12:13-36
+27-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:12:13-36
 28            android:launchMode="singleTop" >
-28-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:13:13-43
+28-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:13:13-43
 29            <intent-filter>
-29-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:14:13-17:29
+29-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:14:13-17:29
 30                <action android:name="android.intent.action.MAIN" />
-30-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:15:17-69
-30-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:15:25-66
+30-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:15:17-69
+30-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:15:25-66
 31
 32                <category android:name="android.intent.category.LAUNCHER" />
-32-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:16:17-77
-32-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:16:27-74
+32-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:16:17-77
+32-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:16:27-74
 33            </intent-filter>
 34        </activity>
 35
 36        <receiver
-36-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:20:9-22:40
+36-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:20:9-22:40
 37            android:name="com.farmacia.app.service.NotificacaoReceiver"
-37-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:21:13-56
+37-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:21:13-56
 38            android:exported="false" />
-38-->/home/ljr/minha-farma/app/src/main/AndroidManifest.xml:22:13-37
+38-->/home/ljr/projetoMPS/minha-farma/app/src/main/AndroidManifest.xml:22:13-37
 39
 40        <provider
 40-->[androidx.emoji2:emoji2:1.3.0] /home/ljr/.gradle/caches/8.10.2/transforms/00620232abc11ec1aa068f630ab29343/transformed/emoji2-1.3.0/AndroidManifest.xml:24:9-32:20
