@@ -53,3 +53,27 @@ Antes de solicitar revisão no GitHub, verifique se:
 - [ ] O projeto compila sem erros (`./gradlew installDebug`).
 - [ ] A funcionalidade foi testada no aparelho ou emulador sem travamentos.
 - [ ] O Pull Request trata de apenas uma tarefa/correção por vez e possui uma descrição clara do que foi feito.
+
+## 6. Modelo de Descrição do Pull Request / Merge
+
+Ao abrir um Pull Request (ou escrever a mensagem final do merge), preencha a descrição seguindo o padrão abaixo para facilitar a revisão:
+
+```markdown
+## O que foi feito
+<!-- Descreva de forma objetiva o que esta alteração adiciona, corrige ou melhora. -->
+- Exemplo: Implementa a tela de cadastro de medicamentos e conecta com o DAO do Room.
+
+## Camadas afetadas (BCE)
+- [ ] Boundary (`ui` / Jetpack Compose)
+- [ ] Control (regras de negócio / casos de uso)
+- [ ] Entity / Data (entidades / Room DAO)
+- [ ] Documentação / Configuração
+
+## Como testar
+1. Vá até a aba **Medicamentos** no menu inferior.
+2. Clique no botão **Adicionar** e preencha os campos obrigatórios.
+3. Confirme se o item aparece salvo na listagem após reiniciar o app.
+
+## Evidências (se houver mudança visual)
+<!-- Cole aqui prints da tela ou logs relevantes, caso tenha alterado interfaces. -->
+```
