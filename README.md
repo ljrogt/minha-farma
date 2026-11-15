@@ -48,7 +48,7 @@ app/src/main/java/com/farmacia/app/
 ### Build e Deploy
 ```bash
 # Clonar o repositório
-git clone [https://github.com/SEU_USUARIO/minha-farma.git](https://github.com/SEU_USUARIO/minha-farma.git)
+git clone https://github.com/ljrogt/minha-farma.git
 cd minha-farma
 
 # Compilar e instalar a versão de debug no aparelho conectado
