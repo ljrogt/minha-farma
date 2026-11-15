@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.farmacia.app-mergeDebugResources-44:/values-be/values-be.xml",
+            "outputFile": "com.farmacia.app-mergeDebugResources-45:/values-be/values-be.xml",
             "map": [
                 {
                     "source": "/home/ljr/.gradle/caches/8.10.2/transforms/1f6c64617a6839a2ed1a4d4ff1e902ca/transformed/ui-release/res/values-be/values-be.xml",

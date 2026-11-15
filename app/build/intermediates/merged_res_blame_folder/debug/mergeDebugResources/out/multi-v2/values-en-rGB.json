@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.farmacia.app-mergeDebugResources-44:/values-en-rGB/values-en-rGB.xml",
+            "outputFile": "com.farmacia.app-mergeDebugResources-45:/values-en-rGB/values-en-rGB.xml",
             "map": [
                 {
                     "source": "/home/ljr/.gradle/caches/8.10.2/transforms/942964a64c4aef7e3ad58c48a0e89ecd/transformed/material3-release/res/values-en-rGB/values-en-rGB.xml",

@@ -1,4 +1,4 @@
-#Sat Nov 14 20:11:29 AMT 2026
+#Sun Nov 15 12:39:56 AMT 2026
 path.4=13/classes.dex
 path.3=12/classes.dex
 path.2=10/classes.dex
@@ -7,19 +7,19 @@ path.7=classes2.dex
 path.6=2/classes.dex
 path.5=15/classes.dex
 path.0=classes.dex
-base.4=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/13/classes.dex
-base.3=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/12/classes.dex
-base.2=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/10/classes.dex
-base.1=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/0/classes.dex
-base.0=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeExtDexDebug/classes.dex
+base.4=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/13/classes.dex
+base.3=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/12/classes.dex
+base.2=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/10/classes.dex
+base.1=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/0/classes.dex
+base.0=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeExtDexDebug/classes.dex
 renamed.3=classes4.dex
 renamed.2=classes3.dex
 renamed.1=classes2.dex
 renamed.0=classes.dex
 renamed.7=classes8.dex
 renamed.6=classes7.dex
-base.7=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeExtDexDebug/classes2.dex
+base.7=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeExtDexDebug/classes2.dex
 renamed.5=classes6.dex
-base.6=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/2/classes.dex
+base.6=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/2/classes.dex
 renamed.4=classes5.dex
-base.5=/home/ljr/farmacia-app/app/build/intermediates/dex/debug/mergeProjectDexDebug/15/classes.dex
+base.5=/home/ljr/minha-farma/app/build/intermediates/dex/debug/mergeProjectDexDebug/15/classes.dex
