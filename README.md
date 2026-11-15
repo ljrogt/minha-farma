@@ -43,7 +43,7 @@ app/src/main/java/com/farmacia/app/
 ### Pré-requisitos
 * JDK 17+
 * Android SDK (`platform-tools` / `adb` configurado no `PATH`)
-* Dispositivo Android físico com Depuração USB ativada (ou emulador)
+* Dispositivo Android físico com Depuração ativada (ou emulador)
 
 ### Build e Deploy
 ```bash
@@ -54,7 +54,7 @@ cd minha-farma
 # Compilar e instalar a versão de debug no aparelho conectado
 ./gradlew installDebug
 
-# Abrir o aplicativo via adb
+# Abrir o aplicativo via adb ou abrir navegando no próprio aparelho
 adb shell monkey -p com.farmacia.app -c android.intent.category.LAUNCHER 1
 ```
 
