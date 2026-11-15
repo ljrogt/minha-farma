@@ -9,6 +9,7 @@ import androidx.room.EntityDeletionOrUpdateAdapter;
 import androidx.room.EntityInsertionAdapter;
 import androidx.room.RoomDatabase;
 import androidx.room.RoomSQLiteQuery;
+import androidx.room.SharedSQLiteStatement;
 import androidx.room.util.CursorUtil;
 import androidx.room.util.DBUtil;
 import androidx.sqlite.db.SupportSQLiteStatement;
@@ -36,6 +37,8 @@ public final class DoseDao_Impl implements DoseDao {
   private final EntityInsertionAdapter<Dose> __insertionAdapterOfDose;
 
   private final EntityDeletionOrUpdateAdapter<Dose> __updateAdapterOfDose;
+
+  private final SharedSQLiteStatement __preparedStmtOfDeletarPorId;
 
   public DoseDao_Impl(@NonNull final RoomDatabase __db) {
     this.__db = __db;
@@ -96,6 +99,14 @@ public final class DoseDao_Impl implements DoseDao {
         statement.bindLong(9, entity.getId());
       }
     };
+    this.__preparedStmtOfDeletarPorId = new SharedSQLiteStatement(__db) {
+      @Override
+      @NonNull
+      public String createQuery() {
+        final String _query = "DELETE FROM doses WHERE id = ?";
+        return _query;
+      }
+    };
   }
 
   @Override
@@ -130,6 +141,31 @@ public final class DoseDao_Impl implements DoseDao {
           return _total;
         } finally {
           __db.endTransaction();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object deletarPorId(final int id, final Continuation<? super Integer> $completion) {
+    return CoroutinesRoom.execute(__db, true, new Callable<Integer>() {
+      @Override
+      @NonNull
+      public Integer call() throws Exception {
+        final SupportSQLiteStatement _stmt = __preparedStmtOfDeletarPorId.acquire();
+        int _argIndex = 1;
+        _stmt.bindLong(_argIndex, id);
+        try {
+          __db.beginTransaction();
+          try {
+            final Integer _result = _stmt.executeUpdateDelete();
+            __db.setTransactionSuccessful();
+            return _result;
+          } finally {
+            __db.endTransaction();
+          }
+        } finally {
+          __preparedStmtOfDeletarPorId.release(_stmt);
         }
       }
     }, $completion);
@@ -243,6 +279,37 @@ public final class DoseDao_Impl implements DoseDao {
             _result = new Dose(_tmpId,_tmpRemedioId,_tmpRemedioNomeSnapshot,_tmpDescricaoDoseSnapshot,_tmpDataHoraPrevista,_tmpDataHoraTomada,_tmpStatus,_tmpQtdAdiamentos);
           } else {
             _result = null;
+          }
+          return _result;
+        } finally {
+          _cursor.close();
+          _statement.release();
+        }
+      }
+    }, $completion);
+  }
+
+  @Override
+  public Object contarPendentesPorRemedio(final int remedioId,
+      final Continuation<? super Integer> $completion) {
+    final String _sql = "SELECT COUNT(*) FROM doses WHERE remedioId = ? AND (status = 'PENDENTE' OR status = 'ADIADA')";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+    int _argIndex = 1;
+    _statement.bindLong(_argIndex, remedioId);
+    final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
+    return CoroutinesRoom.execute(__db, false, _cancellationSignal, new Callable<Integer>() {
+      @Override
+      @NonNull
+      public Integer call() throws Exception {
+        final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
+        try {
+          final Integer _result;
+          if (_cursor.moveToFirst()) {
+            final int _tmp;
+            _tmp = _cursor.getInt(0);
+            _result = _tmp;
+          } else {
+            _result = 0;
           }
           return _result;
         } finally {

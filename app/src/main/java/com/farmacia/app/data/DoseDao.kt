@@ -11,9 +11,15 @@ interface DoseDao {
     @Query("SELECT * FROM doses WHERE id = :id LIMIT 1")
     suspend fun buscarPorId(id: Int): Dose?
 
+    @Query("SELECT COUNT(*) FROM doses WHERE remedioId = :remedioId AND (status = 'PENDENTE' OR status = 'ADIADA')")
+    suspend fun contarPendentesPorRemedio(remedioId: Int): Int
+
     @Insert
     suspend fun inserir(dose: Dose): Long
 
     @Update
     suspend fun atualizar(dose: Dose): Int
+
+    @Query("DELETE FROM doses WHERE id = :id")
+    suspend fun deletarPorId(id: Int): Int
 }

@@ -25,7 +25,7 @@ data class Dose(
     val id: Int = 0,
     val remedioId: Int?,
     val remedioNomeSnapshot: String,
-    val descricaoDoseSnapshot: String,
+    var descricaoDoseSnapshot: String,
     var dataHoraPrevista: String,
     var dataHoraTomada: String? = null,
     var status: String = "PENDENTE", // PENDENTE, ADIADA, TOMADA
@@ -35,17 +35,45 @@ data class Dose(
         return FarmaciaDatabase.instance().doseDao().inserir(this) > 0
     }
 
+    suspend fun alterar(): Boolean {
+        return FarmaciaDatabase.instance().doseDao().atualizar(this) > 0
+    }
+
+    suspend fun deletar(): Boolean {
+        return FarmaciaDatabase.instance().doseDao().deletarPorId(this.id) > 0
+    }
+
+    // + atualizarDataHora(novaDataHora : DateTime) : void
     suspend fun atualizarDataHora(novaDataHora: LocalDateTime) {
         this.dataHoraPrevista = novaDataHora.toString()
         FarmaciaDatabase.instance().doseDao().atualizar(this)
     }
 
+    // + alterarStatus(novoStatus : String) : void
     suspend fun alterarStatus(novoStatus: String) {
         this.status = novoStatus
         if (novoStatus == "TOMADA") {
             this.dataHoraTomada = LocalDateTime.now().toString()
         }
         FarmaciaDatabase.instance().doseDao().atualizar(this)
+    }
+
+    fun dataPrevistaInput(): String {
+        return try {
+            LocalDateTime.parse(dataHoraPrevista)
+                .format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun horaPrevistaInput(): String {
+        return try {
+            LocalDateTime.parse(dataHoraPrevista)
+                .format(DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (e: Exception) {
+            ""
+        }
     }
 
     fun dataHoraPrevistaFormatada(): String = formatarIso(dataHoraPrevista)

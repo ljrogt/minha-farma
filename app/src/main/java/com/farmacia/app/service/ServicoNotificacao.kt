@@ -9,17 +9,15 @@ import java.time.ZoneId
 
 class ServicoNotificacao(private val context: Context? = null) {
 
-    // + cancelarAlarmeAtual(idDose : int) : void (Passo 7 do SD04)
     fun cancelarAlarmeAtual(idDose: Int) {
         val ctx = context ?: return
         val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pendingIntent = criarPendingIntent(ctx, idDose)
+        val pendingIntent = criarPendingIntent(ctx, idDose, idLembrete = 0)
         alarmManager.cancel(pendingIntent)
         pendingIntent.cancel()
     }
 
-    // + agendarNovoAlarme(idDose : int, novaDataHora : DateTime) : void (Passo 8 do SD04)
-    fun agendarNovoAlarme(idDose: Int, novaDataHora: LocalDateTime) {
+    fun agendarNovoAlarme(idDose: Int, novaDataHora: LocalDateTime, idLembrete: Int = 0) {
         val ctx = context ?: return
         val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val triggerAtMillis = novaDataHora
@@ -27,7 +25,7 @@ class ServicoNotificacao(private val context: Context? = null) {
             .toInstant()
             .toEpochMilli()
 
-        val pendingIntent = criarPendingIntent(ctx, idDose)
+        val pendingIntent = criarPendingIntent(ctx, idDose, idLembrete)
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             triggerAtMillis,
@@ -35,14 +33,16 @@ class ServicoNotificacao(private val context: Context? = null) {
         )
     }
 
-    private fun criarPendingIntent(ctx: Context, idDose: Int): PendingIntent {
-        val intent = Intent("com.farmacia.app.ACTION_ALARME_DOSE").apply {
-            setPackage(ctx.packageName)
-            putExtra("idDose", idDose)
+    private fun criarPendingIntent(ctx: Context, idDose: Int, idLembrete: Int): PendingIntent {
+        val intent = Intent(ctx, NotificacaoReceiver::class.java).apply {
+            action = NotificacaoReceiver.ACTION_ALARME_DOSE
+            putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, idDose)
+            putExtra(NotificacaoReceiver.EXTRA_ID_LEMBRETE, idLembrete)
         }
+        val requestCode = if (idDose > 0) idDose else (100000 + idLembrete)
         return PendingIntent.getBroadcast(
             ctx,
-            idDose,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

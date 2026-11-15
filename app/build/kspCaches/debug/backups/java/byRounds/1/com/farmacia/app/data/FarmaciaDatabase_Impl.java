@@ -31,23 +31,28 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
 
   private volatile DoseDao _doseDao;
 
+  private volatile LembreteDao _lembreteDao;
+
   @Override
   @NonNull
   protected SupportSQLiteOpenHelper createOpenHelper(@NonNull final DatabaseConfiguration config) {
-    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(3) {
+    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(4) {
       @Override
       public void createAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `remedios` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nome` TEXT NOT NULL, `lote` TEXT NOT NULL, `dosagem` REAL NOT NULL, `frequenciaHoras` INTEGER NOT NULL, `qtdEstoque` REAL NOT NULL, `estoqueMin` REAL NOT NULL, `validade` INTEGER NOT NULL, `diasAlertaValidade` INTEGER NOT NULL, `usoContinuo` INTEGER NOT NULL, `ehLiquido` INTEGER NOT NULL, `concentracaoMgMl` REAL NOT NULL)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `doses` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `remedioId` INTEGER, `remedioNomeSnapshot` TEXT NOT NULL, `descricaoDoseSnapshot` TEXT NOT NULL, `dataHoraPrevista` TEXT NOT NULL, `dataHoraTomada` TEXT, `status` TEXT NOT NULL, `qtdAdiamentos` INTEGER NOT NULL, FOREIGN KEY(`remedioId`) REFERENCES `remedios`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_doses_remedioId` ON `doses` (`remedioId`)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `lembretes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `remedioId` INTEGER NOT NULL, `horario` TEXT NOT NULL, `mensagem` TEXT NOT NULL, `status` INTEGER NOT NULL, `dataInicio` TEXT NOT NULL, `dataFim` TEXT NOT NULL, `qtdDias` INTEGER NOT NULL, `tipo` TEXT NOT NULL, FOREIGN KEY(`remedioId`) REFERENCES `remedios`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_lembretes_remedioId` ON `lembretes` (`remedioId`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e3ce8792733c6ab0b6244537abdcaa0d')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4c359f4f8146f80a03292df06e91c42c')");
       }
 
       @Override
       public void dropAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("DROP TABLE IF EXISTS `remedios`");
         db.execSQL("DROP TABLE IF EXISTS `doses`");
+        db.execSQL("DROP TABLE IF EXISTS `lembretes`");
         final List<? extends RoomDatabase.Callback> _callbacks = mCallbacks;
         if (_callbacks != null) {
           for (RoomDatabase.Callback _callback : _callbacks) {
@@ -134,9 +139,30 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
                   + " Expected:\n" + _infoDoses + "\n"
                   + " Found:\n" + _existingDoses);
         }
+        final HashMap<String, TableInfo.Column> _columnsLembretes = new HashMap<String, TableInfo.Column>(9);
+        _columnsLembretes.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("remedioId", new TableInfo.Column("remedioId", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("horario", new TableInfo.Column("horario", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("mensagem", new TableInfo.Column("mensagem", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("status", new TableInfo.Column("status", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("dataInicio", new TableInfo.Column("dataInicio", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("dataFim", new TableInfo.Column("dataFim", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("qtdDias", new TableInfo.Column("qtdDias", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsLembretes.put("tipo", new TableInfo.Column("tipo", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        final HashSet<TableInfo.ForeignKey> _foreignKeysLembretes = new HashSet<TableInfo.ForeignKey>(1);
+        _foreignKeysLembretes.add(new TableInfo.ForeignKey("remedios", "CASCADE", "NO ACTION", Arrays.asList("remedioId"), Arrays.asList("id")));
+        final HashSet<TableInfo.Index> _indicesLembretes = new HashSet<TableInfo.Index>(1);
+        _indicesLembretes.add(new TableInfo.Index("index_lembretes_remedioId", false, Arrays.asList("remedioId"), Arrays.asList("ASC")));
+        final TableInfo _infoLembretes = new TableInfo("lembretes", _columnsLembretes, _foreignKeysLembretes, _indicesLembretes);
+        final TableInfo _existingLembretes = TableInfo.read(db, "lembretes");
+        if (!_infoLembretes.equals(_existingLembretes)) {
+          return new RoomOpenHelper.ValidationResult(false, "lembretes(com.farmacia.app.model.Lembrete).\n"
+                  + " Expected:\n" + _infoLembretes + "\n"
+                  + " Found:\n" + _existingLembretes);
+        }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "e3ce8792733c6ab0b6244537abdcaa0d", "a9d999978b26180831350e8f54b505d8");
+    }, "4c359f4f8146f80a03292df06e91c42c", "7aa30b27f1af41782aff4dc25d47451b");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;
@@ -147,7 +173,7 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
   protected InvalidationTracker createInvalidationTracker() {
     final HashMap<String, String> _shadowTablesMap = new HashMap<String, String>(0);
     final HashMap<String, Set<String>> _viewTables = new HashMap<String, Set<String>>(0);
-    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "remedios","doses");
+    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "remedios","doses","lembretes");
   }
 
   @Override
@@ -165,6 +191,7 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
       }
       _db.execSQL("DELETE FROM `remedios`");
       _db.execSQL("DELETE FROM `doses`");
+      _db.execSQL("DELETE FROM `lembretes`");
       super.setTransactionSuccessful();
     } finally {
       super.endTransaction();
@@ -184,6 +211,7 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
     final HashMap<Class<?>, List<Class<?>>> _typeConvertersMap = new HashMap<Class<?>, List<Class<?>>>();
     _typeConvertersMap.put(RemedioDao.class, RemedioDao_Impl.getRequiredConverters());
     _typeConvertersMap.put(DoseDao.class, DoseDao_Impl.getRequiredConverters());
+    _typeConvertersMap.put(LembreteDao.class, LembreteDao_Impl.getRequiredConverters());
     return _typeConvertersMap;
   }
 
@@ -226,6 +254,20 @@ public final class FarmaciaDatabase_Impl extends FarmaciaDatabase {
           _doseDao = new DoseDao_Impl(this);
         }
         return _doseDao;
+      }
+    }
+  }
+
+  @Override
+  public LembreteDao lembreteDao() {
+    if (_lembreteDao != null) {
+      return _lembreteDao;
+    } else {
+      synchronized(this) {
+        if(_lembreteDao == null) {
+          _lembreteDao = new LembreteDao_Impl(this);
+        }
+        return _lembreteDao;
       }
     }
   }

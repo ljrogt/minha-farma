@@ -7,7 +7,10 @@ import com.farmacia.app.data.FarmaciaDatabase
 import com.farmacia.app.model.Dose
 import com.farmacia.app.model.Remedio
 import com.farmacia.app.service.ServicoNotificacao
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 class ControleDose(
     private val servicoNotificacao: ServicoNotificacao = ServicoNotificacao()
@@ -64,7 +67,7 @@ class ControleDose(
         }
     }
 
-    // + processarTomadaDose(idDose : int) : boolean (Passo 2 ao 5 do SD03)
+    // + processarTomadaDose(idDose : int) : boolean (SD03)
     suspend fun processarTomadaDose(idDose: Int): Boolean {
         val db = FarmaciaDatabase.instance()
         val dose = db.doseDao().buscarPorId(idDose) ?: return false
@@ -80,25 +83,21 @@ class ControleDose(
 
         val quantidadeAbater = remedio.calcularVolumeLiquidoMl() ?: 1.0
 
-        // UC03 - Fluxo Alternativo A1 / RN04: Estoque nulo ou insuficiente
         if (remedio.estoqueZerado() || remedio.qtdEstoque < quantidadeAbater) {
             remedioSemEstoqueId = remedio.id
             remedioSemEstoqueNome = remedio.nome
             return false
         }
 
-        // Passo 3 do SD03: reduzirEstoque() na Entidade E - REMÉDIO
         val baixou = remedio.reduzirEstoque(quantidadeAbater)
         if (!baixou) {
             mensagemAtual = "Não foi possível dar baixa no estoque."
             return false
         }
 
-        // Passo 4 do SD03: alterarStatus(novoStatus) na Entidade E - DOSE
         dose.alterarStatus("TOMADA")
         servicoNotificacao.cancelarAlarmeAtual(idDose)
 
-        // Agenda a próxima dose automaticamente conforme a frequência do remédio
         if (remedio.frequenciaHoras > 0) {
             val proximaData = LocalDateTime.now().plusHours(remedio.frequenciaHoras.toLong())
             Dose(
@@ -113,7 +112,6 @@ class ControleDose(
 
         carregarDados()
 
-        // Passo 5 do SD03: preparar mensagem para exibirMensagem(mensagem) na Fronteira
         mensagemAtual = if (remedio.estoqueBaixo()) {
             "Dose tomada! Atenção: estoque de '${remedio.nome}' atingiu o mínimo (recomprar)."
         } else {
@@ -122,19 +120,18 @@ class ControleDose(
         return true
     }
 
-    // + calcularNovoHorario(dataHoraOriginal : DateTime, minutos : int) : DateTime (Passo 6 do SD04)
+    // + calcularNovoHorario(dataHoraOriginal : DateTime, minutos : int) : DateTime (SD04)
     fun calcularNovoHorario(dataHoraOriginal: LocalDateTime, minutos: Int): LocalDateTime {
         val agora = LocalDateTime.now()
         val baseCalculo = if (dataHoraOriginal.isBefore(agora)) agora else dataHoraOriginal
         return baseCalculo.plusMinutes(minutos.toLong())
     }
 
-    // + adiarDose(idDose : int, minutos : int) : boolean (Passos 5 a 9 do SD04)
+    // + adiarDose(idDose : int, minutos : int) : boolean (SD04)
     suspend fun adiarDose(idDose: Int, minutos: Int): Boolean {
         val db = FarmaciaDatabase.instance()
         val dose = db.doseDao().buscarPorId(idDose) ?: return false
 
-        // RN06: Limite máximo de 3 adiamentos por dose
         if (dose.qtdAdiamentos >= 3) {
             mensagemAtual = "Limite de 3 adiamentos atingido (RN06). Por favor, tome a dose."
             return false
@@ -146,16 +143,11 @@ class ControleDose(
             LocalDateTime.now()
         }
 
-        // Passo 6 do SD04: calcularNovoHorario(dataHoraOriginal, minutos)
         val novaDataHora = calcularNovoHorario(dataOriginal, minutos)
 
-        // Passo 7 do SD04: cancelarAlarmeAtual(idDose)
         servicoNotificacao.cancelarAlarmeAtual(idDose)
-
-        // Passo 8 do SD04: agendarNovoAlarme(idDose, novaDataHora)
         servicoNotificacao.agendarNovoAlarme(idDose, novaDataHora)
 
-        // Passo 9 do SD04: atualizarDataHora(novaDataHora) na Entidade E - DOSE
         dose.qtdAdiamentos += 1
         dose.atualizarDataHora(novaDataHora)
         dose.alterarStatus("ADIADA")
@@ -163,6 +155,75 @@ class ControleDose(
         carregarDados()
         mensagemAtual = "Dose adiada em $minutos min (${dose.qtdAdiamentos}/3 adiamentos)."
         return true
+    }
+
+    // Modificar Dose (data/hora prevista, quantidade/descrição e status)
+    suspend fun alterarDose(
+        idDose: Int,
+        novaDataTexto: String,
+        novaHoraTexto: String,
+        novaDescricao: String,
+        novoStatus: String
+    ): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+
+        if (novaDescricao.isBlank()) {
+            mensagemAtual = "Informe a quantidade ou descrição da dose."
+            return false
+        }
+
+        val novaDataHora = try {
+            val data = LocalDate.parse(novaDataTexto.trim(), DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            val hora = LocalTime.parse(novaHoraTexto.trim(), DateTimeFormatter.ofPattern("HH:mm"))
+            LocalDateTime.of(data, hora)
+        } catch (e: Exception) {
+            mensagemAtual = "Data ou horário inválido. Use DD/MM/AAAA e HH:mm."
+            return false
+        }
+
+        dose.descricaoDoseSnapshot = novaDescricao.trim()
+        dose.dataHoraPrevista = novaDataHora.toString()
+        dose.status = novoStatus
+
+        if (novoStatus == "TOMADA") {
+            if (dose.dataHoraTomada == null) {
+                dose.dataHoraTomada = LocalDateTime.now().toString()
+            }
+        } else {
+            dose.dataHoraTomada = null
+        }
+
+        val salvo = dose.alterar()
+        return if (salvo) {
+            servicoNotificacao.cancelarAlarmeAtual(idDose)
+            if (novoStatus == "PENDENTE" || novoStatus == "ADIADA") {
+                servicoNotificacao.agendarNovoAlarme(idDose, novaDataHora)
+            }
+            carregarDados()
+            mensagemAtual = "Dose atualizada com sucesso!"
+            true
+        } else {
+            mensagemAtual = "Erro ao atualizar a dose."
+            false
+        }
+    }
+
+    // Excluir Dose (remove do banco e cancela o alarme vinculado)
+    suspend fun excluirDose(idDose: Int): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+
+        servicoNotificacao.cancelarAlarmeAtual(idDose)
+        val removida = dose.deletar()
+        return if (removida) {
+            carregarDados()
+            mensagemAtual = "Dose de '${dose.remedioNomeSnapshot}' excluída."
+            true
+        } else {
+            mensagemAtual = "Erro ao excluir a dose."
+            false
+        }
     }
 
     fun fecharDialogoSemEstoque() {
