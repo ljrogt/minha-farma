@@ -247,9 +247,9 @@ private fun ExibirFormularioRemedio(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(
                 value = validadeTexto,
-                onValueChange = { if (it.length <= 10) validadeTexto = it },
+                onValueChange = { validadeTexto = formatarDataValidadeInput(it) },
                 label = { Text("Validade (DD/MM/AAAA)") },
-                placeholder = { Text("31/12/2026") },
+                placeholder = { Text("DD/MM/AAAA") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.weight(1.4f),
                 singleLine = true
@@ -439,6 +439,15 @@ private fun filtrarDecimal(texto: String): String {
 
 private fun parseDecimalPositivo(texto: String): Double {
     return texto.trim().replace(',', '.').toDoubleOrNull() ?: -1.0
+}
+
+private fun formatarDataValidadeInput(texto: String): String {
+    val digitos = texto.filter(Char::isDigit).take(8)
+    return when {
+        digitos.length <= 2 -> digitos
+        digitos.length <= 4 -> "${digitos.take(2)}/${digitos.substring(2)}"
+        else -> "${digitos.take(2)}/${digitos.substring(2, 4)}/${digitos.substring(4)}"
+    }
 }
 
 private fun converterDataParaInt(dataTexto: String): Int {
