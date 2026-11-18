@@ -16,12 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.farmacia.app.control.ControleRemedio
 import com.farmacia.app.model.Remedio
@@ -249,17 +245,11 @@ private fun ExibirFormularioRemedio(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = validadeTexto,
-                onValueChange = { novoValor ->
-                    validadeTexto = novoValor.filter(Char::isDigit).take(8)
-                },
-                label = { Text("Validade (DD/MM/AAAA)") },
-                placeholder = { Text("DD/MM/AAAA") },
-                visualTransformation = DateVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1.4f),
-                singleLine = true
+            CampoSeletorData(
+                valorDigitos = validadeTexto,
+                onValorAlterado = { validadeTexto = it },
+                label = "Validade (DD/MM/AAAA)",
+                modifier = Modifier.weight(1.4f)
             )
             OutlinedTextField(
                 value = diasAlertaValidade,
@@ -446,37 +436,6 @@ private fun filtrarDecimal(texto: String): String {
 
 private fun parseDecimalPositivo(texto: String): Double {
     return texto.trim().replace(',', '.').toDoubleOrNull() ?: -1.0
-}
-
-private class DateVisualTransformation : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val trimmed = if (text.text.length >= 8) text.text.substring(0..7) else text.text
-        var out = ""
-        for (i in trimmed.indices) {
-            out += trimmed[i]
-            if (i == 1 || i == 3) {
-                out += "/"
-            }
-        }
-
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int {
-                if (offset <= 1) return minOf(offset, out.length)
-                if (offset <= 3) return minOf(offset + 1, out.length)
-                if (offset <= 8) return minOf(offset + 2, out.length)
-                return out.length
-            }
-
-            override fun transformedToOriginal(offset: Int): Int {
-                if (offset <= 2) return minOf(offset, trimmed.length)
-                if (offset <= 5) return minOf(maxOf(0, offset - 1), trimmed.length)
-                if (offset <= 10) return minOf(maxOf(0, offset - 2), trimmed.length)
-                return trimmed.length
-            }
-        }
-
-        return TransformedText(AnnotatedString(out), offsetMapping)
-    }
 }
 
 private fun converterDataParaInt(dataTexto: String): Int {

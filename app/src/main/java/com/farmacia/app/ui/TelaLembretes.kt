@@ -386,13 +386,11 @@ private fun ExibirFormularioLembrete(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = horario,
-                onValueChange = { if (it.length <= 5) horario = it },
-                label = { Text("Horário (HH:mm)") },
-                placeholder = { Text("08:00") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
+            CampoSeletorHora(
+                valor = horario,
+                onValorAlterado = { horario = it },
+                label = "Horário (HH:mm)",
+                modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
                 value = qtdDias,
