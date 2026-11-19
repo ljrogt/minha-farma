@@ -224,7 +224,9 @@ private fun DialogoEditarDose(
     onDismiss: () -> Unit,
     onSalvar: (String, String, String, String) -> Unit
 ) {
-    var dataTexto by remember(dose) { mutableStateOf(dose.dataPrevistaInput()) }
+    var dataDigitos by remember(dose) {
+        mutableStateOf(dose.dataPrevistaInput().filter(Char::isDigit))
+    }
     var horaTexto by remember(dose) { mutableStateOf(dose.horaPrevistaInput()) }
     var descricao by remember(dose) { mutableStateOf(dose.descricaoDoseSnapshot) }
     var statusSelecionado by remember(dose) { mutableStateOf(dose.status) }
@@ -248,21 +250,16 @@ private fun DialogoEditarDose(
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = dataTexto,
-                        onValueChange = { if (it.length <= 10) dataTexto = it },
-                        label = { Text("Data (DD/MM/AAAA)") },
-                        placeholder = { Text("14/11/2026") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
+                    CampoSeletorData(
+                        valorDigitos = dataDigitos,
+                        onValorAlterado = { dataDigitos = it },
+                        label = "Data (DD/MM/AAAA)",
                         modifier = Modifier.weight(1.3f)
                     )
-                    OutlinedTextField(
-                        value = horaTexto,
-                        onValueChange = { if (it.length <= 5) horaTexto = it },
-                        label = { Text("Hora (HH:mm)") },
-                        placeholder = { Text("08:00") },
-                        singleLine = true,
+                    CampoSeletorHora(
+                        valor = horaTexto,
+                        onValorAlterado = { horaTexto = it },
+                        label = "Hora (HH:mm)",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -280,7 +277,16 @@ private fun DialogoEditarDose(
             }
         },
         confirmButton = {
-            Button(onClick = { onSalvar(dataTexto, horaTexto, descricao, statusSelecionado) }) {
+            Button(
+                onClick = {
+                    val dataParaSalvar = if (dataDigitos.length == 8) {
+                        "${dataDigitos.substring(0, 2)}/${dataDigitos.substring(2, 4)}/${dataDigitos.substring(4, 8)}"
+                    } else {
+                        dataDigitos
+                    }
+                    onSalvar(dataParaSalvar, horaTexto, descricao, statusSelecionado)
+                }
+            ) {
                 Text("Salvar")
             }
         },

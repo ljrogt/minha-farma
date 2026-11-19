@@ -9,6 +9,5 @@ captures
 .externalNativeBuild
 .cxx
 .gradle/
-
-# Python Virtual enviroment
-venv/
+<<<<<<< HEAD
+app/build/
