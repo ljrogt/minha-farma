@@ -44,9 +44,14 @@ data class Lembrete(
         }
     }
 
+    // Retorna o ID gerado pelo Room para agendar o alarme corretamente
+    suspend fun cadastrarComId(lembrete: Lembrete = this): Int {
+        return FarmaciaDatabase.instance().lembreteDao().inserir(lembrete).toInt()
+    }
+
     // + cadastrar(lembrete : Lembrete) : boolean (Passo 5 do SD07)
     suspend fun cadastrar(lembrete: Lembrete = this): Boolean {
-        return FarmaciaDatabase.instance().lembreteDao().inserir(lembrete) > 0
+        return cadastrarComId(lembrete) > 0
     }
 
     // + alterar(lembrete : Lembrete) : boolean

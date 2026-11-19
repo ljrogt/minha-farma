@@ -320,6 +320,67 @@ public final class DoseDao_Impl implements DoseDao {
     }, $completion);
   }
 
+  @Override
+  public Object listarPendentesPorRemedio(final int remedioId,
+      final Continuation<? super List<Dose>> $completion) {
+    final String _sql = "SELECT * FROM doses WHERE remedioId = ? AND (status = 'PENDENTE' OR status = 'ADIADA') ORDER BY dataHoraPrevista ASC";
+    final RoomSQLiteQuery _statement = RoomSQLiteQuery.acquire(_sql, 1);
+    int _argIndex = 1;
+    _statement.bindLong(_argIndex, remedioId);
+    final CancellationSignal _cancellationSignal = DBUtil.createCancellationSignal();
+    return CoroutinesRoom.execute(__db, false, _cancellationSignal, new Callable<List<Dose>>() {
+      @Override
+      @NonNull
+      public List<Dose> call() throws Exception {
+        final Cursor _cursor = DBUtil.query(__db, _statement, false, null);
+        try {
+          final int _cursorIndexOfId = CursorUtil.getColumnIndexOrThrow(_cursor, "id");
+          final int _cursorIndexOfRemedioId = CursorUtil.getColumnIndexOrThrow(_cursor, "remedioId");
+          final int _cursorIndexOfRemedioNomeSnapshot = CursorUtil.getColumnIndexOrThrow(_cursor, "remedioNomeSnapshot");
+          final int _cursorIndexOfDescricaoDoseSnapshot = CursorUtil.getColumnIndexOrThrow(_cursor, "descricaoDoseSnapshot");
+          final int _cursorIndexOfDataHoraPrevista = CursorUtil.getColumnIndexOrThrow(_cursor, "dataHoraPrevista");
+          final int _cursorIndexOfDataHoraTomada = CursorUtil.getColumnIndexOrThrow(_cursor, "dataHoraTomada");
+          final int _cursorIndexOfStatus = CursorUtil.getColumnIndexOrThrow(_cursor, "status");
+          final int _cursorIndexOfQtdAdiamentos = CursorUtil.getColumnIndexOrThrow(_cursor, "qtdAdiamentos");
+          final List<Dose> _result = new ArrayList<Dose>(_cursor.getCount());
+          while (_cursor.moveToNext()) {
+            final Dose _item;
+            final int _tmpId;
+            _tmpId = _cursor.getInt(_cursorIndexOfId);
+            final Integer _tmpRemedioId;
+            if (_cursor.isNull(_cursorIndexOfRemedioId)) {
+              _tmpRemedioId = null;
+            } else {
+              _tmpRemedioId = _cursor.getInt(_cursorIndexOfRemedioId);
+            }
+            final String _tmpRemedioNomeSnapshot;
+            _tmpRemedioNomeSnapshot = _cursor.getString(_cursorIndexOfRemedioNomeSnapshot);
+            final String _tmpDescricaoDoseSnapshot;
+            _tmpDescricaoDoseSnapshot = _cursor.getString(_cursorIndexOfDescricaoDoseSnapshot);
+            final String _tmpDataHoraPrevista;
+            _tmpDataHoraPrevista = _cursor.getString(_cursorIndexOfDataHoraPrevista);
+            final String _tmpDataHoraTomada;
+            if (_cursor.isNull(_cursorIndexOfDataHoraTomada)) {
+              _tmpDataHoraTomada = null;
+            } else {
+              _tmpDataHoraTomada = _cursor.getString(_cursorIndexOfDataHoraTomada);
+            }
+            final String _tmpStatus;
+            _tmpStatus = _cursor.getString(_cursorIndexOfStatus);
+            final int _tmpQtdAdiamentos;
+            _tmpQtdAdiamentos = _cursor.getInt(_cursorIndexOfQtdAdiamentos);
+            _item = new Dose(_tmpId,_tmpRemedioId,_tmpRemedioNomeSnapshot,_tmpDescricaoDoseSnapshot,_tmpDataHoraPrevista,_tmpDataHoraTomada,_tmpStatus,_tmpQtdAdiamentos);
+            _result.add(_item);
+          }
+          return _result;
+        } finally {
+          _cursor.close();
+          _statement.release();
+        }
+      }
+    }, $completion);
+  }
+
   @NonNull
   public static List<Class<?>> getRequiredConverters() {
     return Collections.emptyList();

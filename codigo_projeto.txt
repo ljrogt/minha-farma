@@ -1,0 +1,3749 @@
+==> app/build.gradle.kts <==
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+}
+
+android {
+    namespace = "com.farmacia.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.farmacia.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform("androidx.compose:compose-bom:2024.11.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+
+    val roomVersion = "2.6.1"
+    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-ktx:$roomVersion")
+    ksp("androidx.room:room-compiler:$roomVersion")
+}
+
+==> app/src/main/java/com/farmacia/app/model/Remedio.kt <==
+package com.farmacia.app.model
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import com.farmacia.app.data.FarmaciaDatabase
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+@Entity(tableName = "remedios")
+data class Remedio(
+    @PrimaryKey(autoGenerate = true)
+    val id: Int = 0,
+    val nome: String,
+    val lote: String,
+    val dosagem: Double,
+    val frequenciaHoras: Int,
+    var qtdEstoque: Double,
+    val estoqueMin: Double,
+    val validade: Int, // Formato AAAAMMDD
+    val diasAlertaValidade: Int = 30,
+    val usoContinuo: Boolean = false,
+    val ehLiquido: Boolean = false,
+    val concentracaoMgMl: Double = 0.0
+) {
+    companion object {
+        suspend fun gerenciar(id: Int): Remedio? {
+            return FarmaciaDatabase.dao().buscarPorId(id)
+        }
+
+        fun parseDataValidade(validadeInt: Int): LocalDate? {
+            return try {
+                val str = validadeInt.toString()
+                if (str.length != 8) return null
+                LocalDate.of(
+                    str.substring(0, 4).toInt(),
+                    str.substring(4, 6).toInt(),
+                    str.substring(6, 8).toInt()
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        fun formatarDecimal(valor: Double): String {
+            return if (valor % 1.0 == 0.0) {
+                valor.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.2f", valor).trimEnd('0').trimEnd('.')
+            }
+        }
+    }
+
+    suspend fun cadastrar(): Boolean {
+        return FarmaciaDatabase.dao().inserir(this) > 0
+    }
+
+    suspend fun alterar(): Boolean {
+        return FarmaciaDatabase.dao().atualizar(this) > 0
+    }
+
+    suspend fun deletar(): Boolean {
+        return FarmaciaDatabase.dao().deletar(this) > 0
+    }
+
+    suspend fun reduzirEstoque(quantidadeDose: Double = 1.0): Boolean {
+        if (qtdEstoque <= 0.0 || qtdEstoque < quantidadeDose) return false
+        qtdEstoque -= quantidadeDose
+        return alterar()
+    }
+
+    fun estoqueBaixo(): Boolean {
+        return usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin
+    }
+
+    fun estoqueZerado(): Boolean {
+        return qtdEstoque <= 0.0
+    }
+
+    fun validadeProxima(dataAtual: LocalDateTime = LocalDateTime.now()): Boolean {
+        val dataVal = parseDataValidade(validade) ?: return false
+        val diasRestantes = ChronoUnit.DAYS.between(dataAtual.toLocalDate(), dataVal)
+        return diasRestantes <= diasAlertaValidade
+    }
+
+    fun calcularVolumeLiquidoMl(): Double? {
+        if (!ehLiquido || concentracaoMgMl <= 0.0) return null
+        return dosagem / concentracaoMgMl
+    }
+
+    fun validadeFormatada(): String {
+        val str = validade.toString().padStart(8, '0')
+        return if (str.length == 8) {
+            "${str.substring(6, 8)}/${str.substring(4, 6)}/${str.substring(0, 4)}"
+        } else {
+            validade.toString()
+        }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/model/Lembrete.kt <==
+package com.farmacia.app.model
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.farmacia.app.data.FarmaciaDatabase
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+@Entity(
+    tableName = "lembretes",
+    foreignKeys = [
+        ForeignKey(
+            entity = Remedio::class,
+            parentColumns = ["id"],
+            childColumns = ["remedioId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("remedioId")]
+)
+data class Lembrete(
+    @PrimaryKey(autoGenerate = true)
+    val id: Int = 0,
+    val remedioId: Int,
+    val horario: String,       // Formato HH:mm (ex: "08:00")
+    val mensagem: String,
+    var status: Boolean = true,
+    val dataInicio: String,    // ISO DateTime
+    val dataFim: String,       // ISO DateTime
+    val qtdDias: Int,
+    val tipo: String           // "Horário Fixo", "Intervalo em Horas", "Dias da Semana"
+) {
+    companion object {
+        // + consultar(idLembrete : int) : Lembrete
+        suspend fun consultar(idLembrete: Int): Lembrete? {
+            return FarmaciaDatabase.instance().lembreteDao().buscarPorId(idLembrete)
+        }
+
+        // + consultarPorRemedio(idRemedio : int) : List<Lembrete>
+        suspend fun consultarPorRemedio(idRemedio: Int): List<Lembrete> {
+            return FarmaciaDatabase.instance().lembreteDao().listarPorRemedio(idRemedio)
+        }
+    }
+
+    // Retorna o ID gerado pelo Room para agendar o alarme corretamente
+    suspend fun cadastrarComId(lembrete: Lembrete = this): Int {
+        return FarmaciaDatabase.instance().lembreteDao().inserir(lembrete).toInt()
+    }
+
+    // + cadastrar(lembrete : Lembrete) : boolean (Passo 5 do SD07)
+    suspend fun cadastrar(lembrete: Lembrete = this): Boolean {
+        return cadastrarComId(lembrete) > 0
+    }
+
+    // + alterar(lembrete : Lembrete) : boolean
+    suspend fun alterar(lembrete: Lembrete = this): Boolean {
+        return FarmaciaDatabase.instance().lembreteDao().atualizar(lembrete) > 0
+    }
+
+    // + apagar(id : int) : boolean
+    suspend fun apagar(id: Int = this.id): Boolean {
+        return FarmaciaDatabase.instance().lembreteDao().deletarPorId(id) > 0
+    }
+
+    // + alterarStatus(status : boolean) : boolean
+    suspend fun alterarStatus(novoStatus: Boolean): Boolean {
+        this.status = novoStatus
+        return FarmaciaDatabase.instance().lembreteDao().atualizarStatus(this.id, novoStatus) > 0
+    }
+
+    fun periodoFormatado(): String {
+        return try {
+            val inicio = LocalDateTime.parse(dataInicio).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            val fim = LocalDateTime.parse(dataFim).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            "$inicio até $fim ($qtdDias dias)"
+        } catch (e: Exception) {
+            "$qtdDias dias"
+        }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/model/Dose.kt <==
+package com.farmacia.app.model
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import com.farmacia.app.data.FarmaciaDatabase
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+
+@Entity(
+    tableName = "doses",
+    foreignKeys = [
+        ForeignKey(
+            entity = Remedio::class,
+            parentColumns = ["id"],
+            childColumns = ["remedioId"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [Index("remedioId")]
+)
+data class Dose(
+    @PrimaryKey(autoGenerate = true)
+    val id: Int = 0,
+    val remedioId: Int?,
+    val remedioNomeSnapshot: String,
+    var descricaoDoseSnapshot: String,
+    var dataHoraPrevista: String,
+    var dataHoraTomada: String? = null,
+    var status: String = "PENDENTE", // PENDENTE, ADIADA, TOMADA
+    var qtdAdiamentos: Int = 0
+) {
+    // Retorna o ID da dose inserida no Room
+    suspend fun registrarComId(): Int {
+        return FarmaciaDatabase.instance().doseDao().inserir(this).toInt()
+    }
+
+    suspend fun registrar(): Boolean {
+        return registrarComId() > 0
+    }
+
+    suspend fun alterar(): Boolean {
+        return FarmaciaDatabase.instance().doseDao().atualizar(this) > 0
+    }
+
+    suspend fun deletar(): Boolean {
+        return FarmaciaDatabase.instance().doseDao().deletarPorId(this.id) > 0
+    }
+
+    // + atualizarDataHora(novaDataHora : DateTime) : void
+    suspend fun atualizarDataHora(novaDataHora: LocalDateTime) {
+        this.dataHoraPrevista = novaDataHora.toString()
+        FarmaciaDatabase.instance().doseDao().atualizar(this)
+    }
+
+    // + alterarStatus(novoStatus : String) : void
+    suspend fun alterarStatus(novoStatus: String) {
+        this.status = novoStatus
+        if (novoStatus == "TOMADA") {
+            this.dataHoraTomada = LocalDateTime.now().toString()
+        }
+        FarmaciaDatabase.instance().doseDao().atualizar(this)
+    }
+
+    fun dataPrevistaInput(): String {
+        return try {
+            LocalDateTime.parse(dataHoraPrevista)
+                .format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun horaPrevistaInput(): String {
+        return try {
+            LocalDateTime.parse(dataHoraPrevista)
+                .format(DateTimeFormatter.ofPattern("HH:mm"))
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    fun dataHoraPrevistaFormatada(): String = formatarIso(dataHoraPrevista)
+
+    fun dataHoraTomadaFormatada(): String? = dataHoraTomada?.let { formatarIso(it) }
+
+    private fun formatarIso(iso: String): String {
+        return try {
+            val dt = LocalDateTime.parse(iso)
+            dt.format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm"))
+        } catch (e: Exception) {
+            iso
+        }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/MainActivity.kt <==
+package com.farmacia.app
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.farmacia.app.data.FarmaciaDatabase
+import com.farmacia.app.ui.TelaPrincipal
+
+class MainActivity : ComponentActivity() {
+    private var intentAtual by mutableStateOf<Intent?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        FarmaciaDatabase.init(applicationContext)
+        intentAtual = intent
+
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    TelaPrincipal(intentRecebido = intentAtual)
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intentAtual = intent
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/control/ControleLembrete.kt <==
+package com.farmacia.app.control
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.farmacia.app.data.FarmaciaDatabase
+import com.farmacia.app.model.Dose
+import com.farmacia.app.model.Lembrete
+import com.farmacia.app.model.Remedio
+import com.farmacia.app.service.ServicoNotificacao
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+class ControleLembrete(
+    private val servicoNotificacao: ServicoNotificacao = ServicoNotificacao()
+) {
+    var listaLembretes by mutableStateOf<List<Lembrete>>(emptyList())
+        private set
+
+    var remediosDisponiveis by mutableStateOf<List<Remedio>>(emptyList())
+        private set
+
+    // Filtro ativo do SD09 (null = exibe todos; Int = filtra por idRemedio)
+    var filtroRemedioId by mutableStateOf<Int?>(null)
+        private set
+
+    var exibindoFormulario by mutableStateOf(false)
+        private set
+
+    var lembreteEmEdicao by mutableStateOf<Lembrete?>(null)
+        private set
+
+    // Estado preparado por irParaDelecao() antes da confirmação do usuário (Passos 1 a 3 do SD10)
+    var idsParaDelecao by mutableStateOf<List<Int>>(emptyList())
+        private set
+
+    var avisoDosePendenteNaDelecao by mutableStateOf(false)
+        private set
+
+    var mensagemAtual by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun carregarDados() {
+        val db = FarmaciaDatabase.instance()
+        remediosDisponiveis = db.remedioDao().listarTodos()
+        val idFiltro = filtroRemedioId
+        listaLembretes = if (idFiltro != null) {
+            listarLembretesPorRemedio(idFiltro)
+        } else {
+            db.lembreteDao().listarTodos()
+        }
+    }
+
+    // + listarLembretesPorRemedio(idRemedio : int) : List<Lembrete> (Passos 2 e 3 do SD09)
+    suspend fun listarLembretesPorRemedio(idRemedio: Int): List<Lembrete> {
+        filtroRemedioId = idRemedio
+        val filtrados = Lembrete.consultarPorRemedio(idRemedio)
+        listaLembretes = filtrados
+        return filtrados
+    }
+
+    suspend fun listarTodosLembretes() {
+        filtroRemedioId = null
+        listaLembretes = FarmaciaDatabase.instance().lembreteDao().listarTodos()
+    }
+
+    // + irParaCadastro() : void
+    fun irParaCadastro() {
+        lembreteEmEdicao = null
+        mensagemAtual = null
+        exibindoFormulario = true
+    }
+
+    // + irParaAlteracao(id : int) : void (Passos 2, 3, 4 e 5 do SD08)
+    suspend fun irParaAlteracao(id: Int) {
+        mensagemAtual = null
+        val encontrado = buscarLembrete(id)
+        if (encontrado != null) {
+            lembreteEmEdicao = encontrado
+            exibindoFormulario = true
+        } else {
+            mensagemAtual = "Lembrete não encontrado."
+        }
+    }
+
+    // + irParaDelecao(id : int) : void (Passo 1 do SD10 - prepara confirmação sem apagar antes)
+    suspend fun irParaDelecao(id: Int) {
+        prepararDelecaoEmLote(listOf(id))
+    }
+
+    // Suporte ao UC10 (seleção de um ou mais lembretes para exclusão)
+    suspend fun prepararDelecaoEmLote(ids: List<Int>) {
+        if (ids.isEmpty()) return
+        val temDosePendente = ids.any { id ->
+            val lembrete = buscarLembrete(id)
+            lembrete != null && verificarDosePendente(lembrete.remedioId)
+        }
+        avisoDosePendenteNaDelecao = temDosePendente
+        idsParaDelecao = ids
+    }
+
+    // Passo 7 do SD10 (alt [Não]): cancelarExclusao()
+    fun cancelarExclusao() {
+        idsParaDelecao = emptyList()
+        avisoDosePendenteNaDelecao = false
+    }
+
+    // + apagarLembrete(idLembrete : int) : boolean (Passos 4, 5 e 6 do SD10)
+    suspend fun apagarLembrete(idLembrete: Int): Boolean {
+        val lembrete = buscarLembrete(idLembrete) ?: return false
+        val doseVinculada = buscarDosePendenteDoLembrete(lembrete)
+
+        // Passo 5 do SD10: cancelarAlarmeAtual usando os IDs reais
+        servicoNotificacao.cancelarAlarmeAtual(
+            idDose = doseVinculada?.id ?: 0,
+            idLembrete = idLembrete
+        )
+
+        // Passo 6 do SD10: apagar(id) na Entidade E - LEMBRETE
+        val removido = lembrete.apagar(idLembrete)
+        if (removido) {
+            carregarDados()
+            mensagemAtual = "Lembrete removido com sucesso."
+        }
+        return removido
+    }
+
+    suspend fun confirmarExclusaoSelecionados(): Boolean {
+        val listaIds = idsParaDelecao
+        cancelarExclusao()
+        if (listaIds.isEmpty()) return false
+
+        var removidos = 0
+        for (id in listaIds) {
+            if (apagarLembrete(id)) {
+                removidos++
+            }
+        }
+        if (removidos > 1) {
+            mensagemAtual = "$removidos lembretes removidos com sucesso."
+        }
+        return removidos > 0
+    }
+
+    // + buscarLembrete(id : int) : Lembrete (Passos 3 e 4 do SD08)
+    suspend fun buscarLembrete(id: Int): Lembrete? {
+        return Lembrete.consultar(id)
+    }
+
+    // + atualizarStatusNotificacao(idLembrete : int, status : boolean) : boolean (Passos 6, 7 e 8 do SD09)
+    suspend fun atualizarStatusNotificacao(idLembrete: Int, status: Boolean): Boolean {
+        val lembrete = buscarLembrete(idLembrete) ?: return false
+        val doseVinculada = buscarDosePendenteDoLembrete(lembrete)
+
+        // Passo 7 do SD09: alterarStatus(status) na Entidade E - LEMBRETE
+        val atualizado = lembrete.alterarStatus(status)
+        if (atualizado) {
+            servicoNotificacao.cancelarAlarmeAtual(
+                idDose = doseVinculada?.id ?: 0,
+                idLembrete = idLembrete
+            )
+
+            if (status) {
+                val horarioAgendado = calcularProximaOcorrencia(lembrete.horario)
+                val idDoseAgendar = if (doseVinculada != null) {
+                    doseVinculada.atualizarDataHora(horarioAgendado)
+                    doseVinculada.id
+                } else {
+                    criarDosePendenteParaLembrete(lembrete, horarioAgendado)
+                }
+
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseAgendar,
+                    novaDataHora = horarioAgendado,
+                    idLembrete = idLembrete
+                )
+            }
+
+            carregarDados()
+            // Passo 8 do SD09: mensagem para exibirMensagem(mensagem)
+            mensagemAtual = if (status) "Notificação do lembrete ativada." else "Notificação do lembrete pausada."
+        }
+        return atualizado
+    }
+
+    // + validarDados(lembrete : Lembrete) : boolean (Passo 4 do SD07 / Passo 8 do SD08)
+    fun validarDados(lembrete: Lembrete): Boolean {
+        return obterErroValidacao(lembrete) == null
+    }
+
+    private fun obterErroValidacao(lembrete: Lembrete): String? {
+        if (lembrete.remedioId <= 0) return "Selecione um remédio cadastrado."
+        if (lembrete.horario.isBlank()) return "Informe o horário do lembrete."
+        if (lembrete.tipo.isBlank()) return "Selecione o tipo de agendamento."
+        if (lembrete.qtdDias <= 0) return "A duração do tratamento deve ser de pelo menos 1 dia."
+
+        val horarioValido = try {
+            LocalTime.parse(lembrete.horario, DateTimeFormatter.ofPattern("HH:mm"))
+            true
+        } catch (e: Exception) {
+            false
+        }
+        if (!horarioValido) {
+            return "Horário inválido. Use o formato HH:mm, ex: 08:30."
+        }
+
+        return null
+    }
+
+    // + cadastrarLembrete(lembrete : Lembrete) : boolean (Passos 3 a 6 do SD07)
+    suspend fun cadastrarLembrete(lembrete: Lembrete): Boolean {
+        val erro = obterErroValidacao(lembrete)
+        if (erro != null) {
+            mensagemAtual = erro
+            return false
+        }
+
+        val idLembreteGerado = lembrete.cadastrarComId(lembrete)
+        return if (idLembreteGerado > 0) {
+            val proximaDataHora = calcularProximaOcorrencia(lembrete.horario)
+
+            if (lembrete.status) {
+                val lembreteComId = lembrete.copy(id = idLembreteGerado)
+                val idDoseGerada = criarDosePendenteParaLembrete(lembreteComId, proximaDataHora)
+
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseGerada,
+                    novaDataHora = proximaDataHora,
+                    idLembrete = idLembreteGerado
+                )
+            }
+
+            carregarDados()
+            exibindoFormulario = false
+            mensagemAtual = "Lembrete cadastrado para às ${lembrete.horario}!"
+            true
+        } else {
+            mensagemAtual = "Erro ao salvar o lembrete no banco local."
+            false
+        }
+    }
+
+    // + alterarLembrete(lembrete : Lembrete) : boolean (Passos 7, 8, 9 e 10 do SD08)
+    suspend fun alterarLembrete(lembrete: Lembrete): Boolean {
+        // Passo 8 do SD08: validarDados(lembrete)
+        val erro = obterErroValidacao(lembrete)
+        if (erro != null) {
+            mensagemAtual = erro
+            return false
+        }
+
+        val lembreteAnterior = buscarLembrete(lembrete.id)
+        val doseVinculada = lembreteAnterior?.let { buscarDosePendenteDoLembrete(it) }
+
+        // Passo 9 do SD08: alterar(lembrete) na Entidade E - LEMBRETE
+        val alterado = lembrete.alterar(lembrete)
+        return if (alterado) {
+            servicoNotificacao.cancelarAlarmeAtual(
+                idDose = doseVinculada?.id ?: 0,
+                idLembrete = lembrete.id
+            )
+
+            if (lembrete.status) {
+                val novaDataHora = calcularProximaOcorrencia(lembrete.horario)
+                val idDoseAgendar = if (doseVinculada != null) {
+                    doseVinculada.atualizarDataHora(novaDataHora)
+                    doseVinculada.id
+                } else {
+                    criarDosePendenteParaLembrete(lembrete, novaDataHora)
+                }
+
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseAgendar,
+                    novaDataHora = novaDataHora,
+                    idLembrete = lembrete.id
+                )
+            }
+
+            carregarDados()
+            lembreteEmEdicao = null
+            exibindoFormulario = false
+            // Passo 10 do SD08: mensagem para exibirMensagem(mensagem)
+            mensagemAtual = "Lembrete atualizado com sucesso!"
+            true
+        } else {
+            mensagemAtual = "Erro ao atualizar o lembrete."
+            false
+        }
+    }
+
+    fun verificarAlertaRemedio(remedio: Remedio): String? {
+        val dataVal = Remedio.parseDataValidade(remedio.validade)
+        val vencido = dataVal != null && dataVal.isBefore(LocalDate.now())
+        val semEstoque = remedio.estoqueZerado()
+
+        return when {
+            vencido && semEstoque -> "O medicamento '${remedio.nome}' está vencido e com estoque zerado."
+            vencido -> "O medicamento '${remedio.nome}' está com a validade vencida."
+            semEstoque -> "O medicamento '${remedio.nome}' está com estoque zerado."
+            else -> null
+        }
+    }
+
+    suspend fun verificarDosePendente(remedioId: Int): Boolean {
+        return FarmaciaDatabase.instance().doseDao().contarPendentesPorRemedio(remedioId) > 0
+    }
+
+    private fun calcularProximaOcorrencia(horarioTexto: String): LocalDateTime {
+        return try {
+            val hora = LocalTime.parse(horarioTexto, DateTimeFormatter.ofPattern("HH:mm"))
+            val hoje = LocalDate.now().atTime(hora)
+            if (hoje.isBefore(LocalDateTime.now())) hoje.plusDays(1) else hoje
+        } catch (e: Exception) {
+            LocalDateTime.now().plusHours(1)
+        }
+    }
+
+    private suspend fun criarDosePendenteParaLembrete(
+        lembrete: Lembrete,
+        proximaDataHora: LocalDateTime
+    ): Int {
+        val remedio = Remedio.gerenciar(lembrete.remedioId) ?: return 0
+        val volumeMl = remedio.calcularVolumeLiquidoMl()
+        val descDose = if (volumeMl != null) {
+            "${Remedio.formatarDecimal(volumeMl)} ml (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        } else {
+            "1 unidade (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        }
+
+        return Dose(
+            remedioId = remedio.id,
+            remedioNomeSnapshot = remedio.nome,
+            descricaoDoseSnapshot = descDose,
+            dataHoraPrevista = proximaDataHora.toString(),
+            status = "PENDENTE",
+            qtdAdiamentos = 0
+        ).registrarComId()
+    }
+
+    private suspend fun buscarDosePendenteDoLembrete(lembrete: Lembrete): Dose? {
+        val pendentes = FarmaciaDatabase.instance()
+            .doseDao()
+            .listarPendentesPorRemedio(lembrete.remedioId)
+
+        return pendentes.firstOrNull { it.horaPrevistaInput() == lembrete.horario }
+            ?: pendentes.firstOrNull()
+    }
+
+    fun cancelarFormulario() {
+        exibindoFormulario = false
+        lembreteEmEdicao = null
+    }
+
+    fun consumirMensagem() {
+        mensagemAtual = null
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/control/ControleRemedio.kt <==
+package com.farmacia.app.control
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.farmacia.app.data.FarmaciaDatabase
+import com.farmacia.app.model.Remedio
+import java.time.LocalDate
+
+class ControleRemedio {
+    var listaRemedios by mutableStateOf<List<Remedio>>(emptyList())
+        private set
+
+    var exibindoFormulario by mutableStateOf(false)
+        private set
+
+    var mensagemAtual by mutableStateOf<String?>(null)
+        private set
+
+    var remedioEmEdicao by mutableStateOf<Remedio?>(null)
+        private set
+
+    suspend fun carregarRemedios(): List<Remedio> {
+        val lista = FarmaciaDatabase.dao().listarTodos()
+        listaRemedios = lista
+        return lista
+    }
+
+    fun irParaCadastro() {
+        remedioEmEdicao = null
+        mensagemAtual = null
+        exibindoFormulario = true
+    }
+
+    suspend fun irParaAlteracao(id: Int) {
+        mensagemAtual = null
+        val encontrado = buscarRemedio(id)
+        if (encontrado != null) {
+            remedioEmEdicao = encontrado
+            exibindoFormulario = true
+        } else {
+            mensagemAtual = "Remédio não encontrado."
+        }
+    }
+
+    suspend fun irParaDelecao(id: Int) {
+        executarDelecao(id)
+    }
+
+    suspend fun executarDelecao(id: Int): Boolean {
+        val remedio = buscarRemedio(id) ?: return false
+        val removido = remedio.deletar()
+        if (removido) {
+            carregarRemedios()
+            mensagemAtual = "Remédio '${remedio.nome}' e lembretes associados removidos."
+        }
+        return removido
+    }
+
+    fun notificarSucesso(mensagem: String = "Remédio cadastrado com sucesso!") {
+        mensagemAtual = mensagem
+    }
+
+    suspend fun buscarRemedio(id: Int): Remedio? {
+        return Remedio.gerenciar(id)
+    }
+
+    fun validarDados(remedio: Remedio): Boolean {
+        return obterErroValidacao(remedio) == null
+    }
+
+    private fun obterErroValidacao(remedio: Remedio): String? {
+        if (remedio.nome.isBlank()) return "Informe o nome do remédio."
+        if (remedio.lote.isBlank()) return "Informe o lote do medicamento."
+        if (remedio.dosagem <= 0.0) return "A dosagem deve ser um número positivo."
+        if (remedio.frequenciaHoras <= 0) return "Informe uma frequência em horas válida."
+        if (remedio.qtdEstoque < 0.0 || remedio.estoqueMin < 0.0) {
+            return "O estoque e o estoque mínimo não podem ser negativos."
+        }
+        if (remedio.diasAlertaValidade <= 0) {
+            return "Os dias de antecedência do alerta devem ser maiores que zero."
+        }
+        if (remedio.ehLiquido && remedio.concentracaoMgMl <= 0.0) {
+            return "Informe a concentração (mg/ml) do medicamento líquido."
+        }
+        val dataVal = Remedio.parseDataValidade(remedio.validade)
+            ?: return "Data de validade inválida. Use o formato DD/MM/AAAA."
+        if (dataVal.isBefore(LocalDate.now())) {
+            return "Não é permitido salvar remédio com validade vencida."
+        }
+        return null
+    }
+
+    suspend fun cadastrarRemedio(remedio: Remedio): Boolean {
+        val erro = obterErroValidacao(remedio)
+        if (erro != null) {
+            mensagemAtual = erro
+            return false
+        }
+
+        val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = 0)
+        if (duplicados > 0) {
+            mensagemAtual = "Já existe um remédio cadastrado com o nome '${remedio.nome}'."
+            return false
+        }
+
+        val salvo = remedio.cadastrar()
+        return if (salvo) {
+            notificarSucesso("Remédio '${remedio.nome}' cadastrado com sucesso!")
+            carregarRemedios()
+            exibindoFormulario = false
+            true
+        } else {
+            mensagemAtual = "Erro ao gravar o remédio no banco local."
+            false
+        }
+    }
+
+    suspend fun alterarRemedio(remedio: Remedio): Boolean {
+        val erro = obterErroValidacao(remedio)
+        if (erro != null) {
+            mensagemAtual = erro
+            return false
+        }
+
+        val duplicados = FarmaciaDatabase.dao().contarPorNome(remedio.nome, idIgnorar = remedio.id)
+        if (duplicados > 0) {
+            mensagemAtual = "Já existe outro remédio cadastrado com o nome '${remedio.nome}'."
+            return false
+        }
+
+        val alterado = remedio.alterar()
+        return if (alterado) {
+            notificarSucesso("Remédio '${remedio.nome}' atualizado com sucesso!")
+            carregarRemedios()
+            remedioEmEdicao = null
+            exibindoFormulario = false
+            true
+        } else {
+            mensagemAtual = "Erro ao atualizar o remédio no banco local."
+            false
+        }
+    }
+
+    fun cancelarFormulario() {
+        exibindoFormulario = false
+        remedioEmEdicao = null
+    }
+
+    fun consumirMensagem() {
+        mensagemAtual = null
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/control/ControleNotificacao.kt <==
+package com.farmacia.app.control
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.farmacia.app.data.FarmaciaDatabase
+import com.farmacia.app.model.Lembrete
+import com.farmacia.app.model.Remedio
+import com.farmacia.app.service.AvisoNotificacao
+import com.farmacia.app.service.DadosNotificacao
+import java.time.LocalDateTime
+
+data class AcaoPendenteNotificacao(
+    val tipoEvento: String,
+    val idDose: Int,
+    val idRemedio: Int
+)
+
+class ControleNotificacao(private val context: Context? = null) {
+
+    // Avisos visíveis dentro do app (UC11 - Fluxo Alternativo A3 caso notificações estejam desabilitadas)
+    var avisosInternos by mutableStateOf<List<DadosNotificacao>>(emptyList())
+        private set
+
+    // Evento disparado quando o utilizador clica na notificação (Passo 8 do SD11)
+    var acaoEncaminhada by mutableStateOf<AcaoPendenteNotificacao?>(null)
+        private set
+
+    // + verificarAlertasDiarios() : void (Passo 1 do SD11)
+    suspend fun verificarAlertasDiarios(dispararNoSistema: Boolean = false) {
+        val db = FarmaciaDatabase.instance()
+        val remedios = db.remedioDao().listarTodos()
+        val dosesPendentes = db.doseDao().listarTodas()
+            .filter { it.status == "PENDENTE" || it.status == "ADIADA" }
+
+        val listaAlertas = mutableListOf<DadosNotificacao>()
+        val agora = LocalDateTime.now()
+
+        // Verifica doses vencidas/pendentes para hoje
+        for (dose in dosesPendentes) {
+            val prevista = try {
+                LocalDateTime.parse(dose.dataHoraPrevista)
+            } catch (e: Exception) {
+                null
+            }
+            if (prevista != null && !prevista.isAfter(agora.plusMinutes(5))) {
+                val dados = DadosNotificacao(
+                    idNotificacao = 1000 + dose.id,
+                    tipoEvento = "DOSE",
+                    titulo = "Hora do Medicamento: ${dose.remedioNomeSnapshot}",
+                    mensagem = "Tomar ${dose.descricaoDoseSnapshot} (previsto para ${dose.dataHoraPrevistaFormatada()}).",
+                    idDose = dose.id,
+                    idRemedio = dose.remedioId ?: 0
+                )
+                listaAlertas.add(dados)
+            }
+        }
+
+        // Passos 4 e 5 do SD11: estoqueBaixo() e validadeProxima(dataAtual)
+        for (remedio in remedios) {
+            if (remedio.estoqueBaixo()) {
+                val unidade = if (remedio.ehLiquido) "ml" else "un."
+                listaAlertas.add(
+                    DadosNotificacao(
+                        idNotificacao = 2000 + remedio.id,
+                        tipoEvento = "ESTOQUE_BAIXO",
+                        titulo = "Estoque Baixo: ${remedio.nome}",
+                        mensagem = "Restam ${Remedio.formatarDecimal(remedio.qtdEstoque)} $unidade. Toque para atualizar o estoque.",
+                        idRemedio = remedio.id
+                    )
+                )
+            }
+
+            if (remedio.validadeProxima(agora)) {
+                listaAlertas.add(
+                    DadosNotificacao(
+                        idNotificacao = 3000 + remedio.id,
+                        tipoEvento = "VALIDADE_PROXIMA",
+                        titulo = "Validade Próxima: ${remedio.nome}",
+                        mensagem = "O lote ${remedio.lote} vence em ${remedio.validadeFormatada()}.",
+                        idRemedio = remedio.id
+                    )
+                )
+            }
+        }
+
+        avisosInternos = listaAlertas
+
+        if (dispararNoSistema && context != null) {
+            // Passo 6 do SD11: exibirNotificacao() na Fronteira F - AVISO_NOTIFICAÇÃO
+            listaAlertas.forEach { AvisoNotificacao.exibirNotificacao(context, it) }
+        }
+    }
+
+    // + buscarDadosMensagem() : void (Passos 2 e 3 do SD11)
+    suspend fun buscarDadosMensagem(idLembrete: Int = 0, idDose: Int = 0): DadosNotificacao? {
+        val db = FarmaciaDatabase.instance()
+
+        // Passo 3 do SD11: consultar(idLembrete) na Entidade E - LEMBRETE
+        val lembrete = if (idLembrete > 0) Lembrete.consultar(idLembrete) else null
+
+        if (idDose > 0) {
+            val dose = db.doseDao().buscarPorId(idDose) ?: return null
+            val textoComplementar = lembrete?.mensagem ?: "Tomar ${dose.descricaoDoseSnapshot}."
+            return DadosNotificacao(
+                idNotificacao = 1000 + dose.id,
+                tipoEvento = "DOSE",
+                titulo = "Hora de tomar ${dose.remedioNomeSnapshot}",
+                mensagem = textoComplementar,
+                idDose = dose.id,
+                idLembrete = lembrete?.id ?: 0,
+                idRemedio = dose.remedioId ?: 0
+            )
+        }
+
+        if (lembrete != null) {
+            val remedio = Remedio.gerenciar(lembrete.remedioId)
+            return DadosNotificacao(
+                idNotificacao = 4000 + lembrete.id,
+                tipoEvento = "DOSE",
+                titulo = "Lembrete (${lembrete.horario}): ${remedio?.nome ?: "Medicamento"}",
+                mensagem = lembrete.mensagem,
+                idLembrete = lembrete.id,
+                idRemedio = lembrete.remedioId
+            )
+        }
+
+        return null
+    }
+
+    // Dispara uma notificação imediata para teste no aparelho
+    suspend fun dispararNotificacaoTeste() {
+        val ctx = context ?: return
+        val db = FarmaciaDatabase.instance()
+        val primeiraDose = db.doseDao().listarTodas()
+            .firstOrNull { it.status == "PENDENTE" || it.status == "ADIADA" }
+
+        val dados = if (primeiraDose != null) {
+            buscarDadosMensagem(idDose = primeiraDose.id)
+        } else {
+            val primeiroRemedio = db.remedioDao().listarTodos().firstOrNull()
+            DadosNotificacao(
+                idNotificacao = 9999,
+                tipoEvento = if (primeiroRemedio != null) "ESTOQUE_BAIXO" else "DOSE",
+                titulo = "Minha Farma • Teste de Alerta",
+                mensagem = if (primeiroRemedio != null) {
+                    "Verifique o estoque de ${primeiroRemedio.nome} (${primeiroRemedio.validadeFormatada()})."
+                } else {
+                    "Notificações ativas! Cadastre um remédio e uma dose para testar as ações rápidas."
+                },
+                idRemedio = primeiroRemedio?.id ?: 0
+            )
+        }
+
+        if (dados != null) {
+            AvisoNotificacao.exibirNotificacao(ctx, dados)
+        }
+    }
+
+    // + encaminharParaAcao() : void (Passo 8 do SD11)
+    fun encaminharParaAcao(tipoEvento: String, idDose: Int, idRemedio: Int) {
+        acaoEncaminhada = AcaoPendenteNotificacao(tipoEvento, idDose, idRemedio)
+    }
+
+    fun consumirAcaoEncaminhada() {
+        acaoEncaminhada = null
+    }
+
+    fun dispensarAvisoInterno(idNotificacao: Int) {
+        avisosInternos = avisosInternos.filterNot { it.idNotificacao == idNotificacao }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/control/ControleDose.kt <==
+package com.farmacia.app.control
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.farmacia.app.data.FarmaciaDatabase
+import com.farmacia.app.model.Dose
+import com.farmacia.app.model.Remedio
+import com.farmacia.app.service.ServicoNotificacao
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+
+class ControleDose(
+    private val servicoNotificacao: ServicoNotificacao = ServicoNotificacao()
+) {
+    var dosesPendentes by mutableStateOf<List<Dose>>(emptyList())
+        private set
+
+    var historicoDoses by mutableStateOf<List<Dose>>(emptyList())
+        private set
+
+    var remediosDisponiveis by mutableStateOf<List<Remedio>>(emptyList())
+        private set
+
+    var mensagemAtual by mutableStateOf<String?>(null)
+        private set
+
+    var remedioSemEstoqueId by mutableStateOf<Int?>(null)
+        private set
+
+    var remedioSemEstoqueNome by mutableStateOf<String>("")
+        private set
+
+    suspend fun carregarDados() {
+        val db = FarmaciaDatabase.instance()
+        val todas = db.doseDao().listarTodas()
+        historicoDoses = todas
+        dosesPendentes = todas
+            .filter { it.status == "PENDENTE" || it.status == "ADIADA" }
+            .sortedBy { it.dataHoraPrevista }
+        remediosDisponiveis = db.remedioDao().listarTodos()
+    }
+
+    suspend fun agendarDoseParaRemedio(remedio: Remedio, minutosAPartirDeAgora: Long = 0) {
+        val volumeMl = remedio.calcularVolumeLiquidoMl()
+        val descDose = if (volumeMl != null) {
+            "${Remedio.formatarDecimal(volumeMl)} ml (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        } else {
+            "1 unidade (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        }
+
+        val dataPrevista = LocalDateTime.now().plusMinutes(minutosAPartirDeAgora)
+        val novaDose = Dose(
+            remedioId = remedio.id,
+            remedioNomeSnapshot = remedio.nome,
+            descricaoDoseSnapshot = descDose,
+            dataHoraPrevista = dataPrevista.toString(),
+            status = "PENDENTE",
+            qtdAdiamentos = 0
+        )
+
+        val idNovaDose = novaDose.registrarComId()
+        if (idNovaDose > 0) {
+            servicoNotificacao.agendarNovoAlarme(idDose = idNovaDose, novaDataHora = dataPrevista)
+            carregarDados()
+            mensagemAtual = "Dose de '${remedio.nome}' adicionada à agenda."
+        }
+    }
+
+    // + processarTomadaDose(idDose : int) : boolean (SD03)
+    suspend fun processarTomadaDose(idDose: Int): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+        val remedio = dose.remedioId?.let { Remedio.gerenciar(it) }
+
+        if (remedio == null) {
+            dose.alterarStatus("TOMADA")
+            servicoNotificacao.cancelarAlarmeAtual(idDose)
+            carregarDados()
+            mensagemAtual = "Dose registrada no histórico."
+            return true
+        }
+
+        val quantidadeAbater = remedio.calcularVolumeLiquidoMl() ?: 1.0
+
+        if (remedio.estoqueZerado() || remedio.qtdEstoque < quantidadeAbater) {
+            remedioSemEstoqueId = remedio.id
+            remedioSemEstoqueNome = remedio.nome
+            return false
+        }
+
+        val baixou = remedio.reduzirEstoque(quantidadeAbater)
+        if (!baixou) {
+            mensagemAtual = "Não foi possível dar baixa no estoque."
+            return false
+        }
+
+        dose.alterarStatus("TOMADA")
+        servicoNotificacao.cancelarAlarmeAtual(idDose)
+
+        if (remedio.frequenciaHoras > 0) {
+            val proximaData = LocalDateTime.now().plusHours(remedio.frequenciaHoras.toLong())
+            val idProximaDose = Dose(
+                remedioId = remedio.id,
+                remedioNomeSnapshot = remedio.nome,
+                descricaoDoseSnapshot = dose.descricaoDoseSnapshot,
+                dataHoraPrevista = proximaData.toString(),
+                status = "PENDENTE",
+                qtdAdiamentos = 0
+            ).registrarComId()
+
+            if (idProximaDose > 0) {
+                servicoNotificacao.agendarNovoAlarme(idDose = idProximaDose, novaDataHora = proximaData)
+            }
+        }
+
+        carregarDados()
+
+        mensagemAtual = if (remedio.estoqueBaixo()) {
+            "Dose tomada! Atenção: estoque de '${remedio.nome}' atingiu o mínimo (recomprar)."
+        } else {
+            "Dose de '${remedio.nome}' confirmada e estoque atualizado!"
+        }
+        return true
+    }
+
+    // + calcularNovoHorario(dataHoraOriginal : DateTime, minutos : int) : DateTime (SD04)
+    fun calcularNovoHorario(dataHoraOriginal: LocalDateTime, minutos: Int): LocalDateTime {
+        val agora = LocalDateTime.now()
+        val baseCalculo = if (dataHoraOriginal.isBefore(agora)) agora else dataHoraOriginal
+        return baseCalculo.plusMinutes(minutos.toLong())
+    }
+
+    // + adiarDose(idDose : int, minutos : int) : boolean (SD04)
+    suspend fun adiarDose(idDose: Int, minutos: Int): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+
+        if (dose.qtdAdiamentos >= 3) {
+            mensagemAtual = "Limite de 3 adiamentos atingido. Por favor, tome a dose."
+            return false
+        }
+
+        val dataOriginal = try {
+            LocalDateTime.parse(dose.dataHoraPrevista)
+        } catch (e: Exception) {
+            LocalDateTime.now()
+        }
+
+        val novaDataHora = calcularNovoHorario(dataOriginal, minutos)
+
+        servicoNotificacao.cancelarAlarmeAtual(idDose)
+        servicoNotificacao.agendarNovoAlarme(idDose, novaDataHora)
+
+        dose.qtdAdiamentos += 1
+        dose.atualizarDataHora(novaDataHora)
+        dose.alterarStatus("ADIADA")
+
+        carregarDados()
+        mensagemAtual = "Dose adiada em $minutos min (${dose.qtdAdiamentos}/3 adiamentos)."
+        return true
+    }
+
+    // Modificar Dose (data/hora prevista, quantidade/descrição e status)
+    suspend fun alterarDose(
+        idDose: Int,
+        novaDataTexto: String,
+        novaHoraTexto: String,
+        novaDescricao: String,
+        novoStatus: String
+    ): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+
+        if (novaDescricao.isBlank()) {
+            mensagemAtual = "Informe a quantidade ou descrição da dose."
+            return false
+        }
+
+        val novaDataHora = try {
+            val data = LocalDate.parse(novaDataTexto.trim(), DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+            val hora = LocalTime.parse(novaHoraTexto.trim(), DateTimeFormatter.ofPattern("HH:mm"))
+            LocalDateTime.of(data, hora)
+        } catch (e: Exception) {
+            mensagemAtual = "Data ou horário inválido. Use DD/MM/AAAA e HH:mm."
+            return false
+        }
+
+        dose.descricaoDoseSnapshot = novaDescricao.trim()
+        dose.dataHoraPrevista = novaDataHora.toString()
+        dose.status = novoStatus
+
+        if (novoStatus == "TOMADA") {
+            if (dose.dataHoraTomada == null) {
+                dose.dataHoraTomada = LocalDateTime.now().toString()
+            }
+        } else {
+            dose.dataHoraTomada = null
+        }
+
+        val salvo = dose.alterar()
+        return if (salvo) {
+            servicoNotificacao.cancelarAlarmeAtual(idDose)
+            if (novoStatus == "PENDENTE" || novoStatus == "ADIADA") {
+                servicoNotificacao.agendarNovoAlarme(idDose, novaDataHora)
+            }
+            carregarDados()
+            mensagemAtual = "Dose atualizada com sucesso!"
+            true
+        } else {
+            mensagemAtual = "Erro ao atualizar a dose."
+            false
+        }
+    }
+
+    // Excluir Dose (remove do banco e cancela o alarme vinculado)
+    suspend fun excluirDose(idDose: Int): Boolean {
+        val db = FarmaciaDatabase.instance()
+        val dose = db.doseDao().buscarPorId(idDose) ?: return false
+
+        servicoNotificacao.cancelarAlarmeAtual(idDose)
+        val removida = dose.deletar()
+        return if (removida) {
+            carregarDados()
+            mensagemAtual = "Dose de '${dose.remedioNomeSnapshot}' excluída."
+            true
+        } else {
+            mensagemAtual = "Erro ao excluir a dose."
+            false
+        }
+    }
+
+    fun fecharDialogoSemEstoque() {
+        remedioSemEstoqueId = null
+        remedioSemEstoqueNome = ""
+    }
+
+    fun consumirMensagem() {
+        mensagemAtual = null
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/data/FarmaciaDatabase.kt <==
+package com.farmacia.app.data
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import com.farmacia.app.model.Dose
+import com.farmacia.app.model.Lembrete
+import com.farmacia.app.model.Remedio
+
+@Database(
+    entities = [Remedio::class, Dose::class, Lembrete::class],
+    version = 4,
+    exportSchema = false
+)
+abstract class FarmaciaDatabase : RoomDatabase() {
+    abstract fun remedioDao(): RemedioDao
+    abstract fun doseDao(): DoseDao
+    abstract fun lembreteDao(): LembreteDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: FarmaciaDatabase? = null
+
+        fun init(context: Context) {
+            if (INSTANCE == null) {
+                synchronized(this) {
+                    if (INSTANCE == null) {
+                        INSTANCE = Room.databaseBuilder(
+                            context.applicationContext,
+                            FarmaciaDatabase::class.java,
+                            "farmacia_local.db"
+                        )
+                            .fallbackToDestructiveMigration()
+                            .build()
+                    }
+                }
+            }
+        }
+
+        fun instance(): FarmaciaDatabase {
+            return INSTANCE
+                ?: throw IllegalStateException("FarmaciaDatabase.init() precisa ser chamado na MainActivity.")
+        }
+
+        fun dao(): RemedioDao = instance().remedioDao()
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/data/LembreteDao.kt <==
+package com.farmacia.app.data
+
+import androidx.room.*
+import com.farmacia.app.model.Lembrete
+
+@Dao
+interface LembreteDao {
+    @Query("SELECT * FROM lembretes ORDER BY horario ASC")
+    suspend fun listarTodos(): List<Lembrete>
+
+    @Query("SELECT * FROM lembretes WHERE id = :id LIMIT 1")
+    suspend fun buscarPorId(id: Int): Lembrete?
+
+    @Query("SELECT * FROM lembretes WHERE remedioId = :idRemedio ORDER BY horario ASC")
+    suspend fun listarPorRemedio(idRemedio: Int): List<Lembrete>
+
+    @Insert
+    suspend fun inserir(lembrete: Lembrete): Long
+
+    @Update
+    suspend fun atualizar(lembrete: Lembrete): Int
+
+    @Query("DELETE FROM lembretes WHERE id = :id")
+    suspend fun deletarPorId(id: Int): Int
+
+    @Query("UPDATE lembretes SET status = :status WHERE id = :id")
+    suspend fun atualizarStatus(id: Int, status: Boolean): Int
+}
+
+==> app/src/main/java/com/farmacia/app/data/RemedioDao.kt <==
+package com.farmacia.app.data
+
+import androidx.room.*
+import com.farmacia.app.model.Remedio
+
+@Dao
+interface RemedioDao {
+    @Query("SELECT * FROM remedios ORDER BY id DESC")
+    suspend fun listarTodos(): List<Remedio>
+
+    @Query("SELECT * FROM remedios WHERE id = :id LIMIT 1")
+    suspend fun buscarPorId(id: Int): Remedio?
+
+    @Query("SELECT COUNT(*) FROM remedios WHERE LOWER(TRIM(nome)) = LOWER(TRIM(:nome)) AND id != :idIgnorar")
+    suspend fun contarPorNome(nome: String, idIgnorar: Int = 0): Int
+
+    @Insert
+    suspend fun inserir(remedio: Remedio): Long
+
+    @Update
+    suspend fun atualizar(remedio: Remedio): Int
+
+    @Delete
+    suspend fun deletar(remedio: Remedio): Int
+}
+
+==> app/src/main/java/com/farmacia/app/data/DoseDao.kt <==
+package com.farmacia.app.data
+
+import androidx.room.*
+import com.farmacia.app.model.Dose
+
+@Dao
+interface DoseDao {
+    @Query("SELECT * FROM doses ORDER BY dataHoraPrevista DESC")
+    suspend fun listarTodas(): List<Dose>
+
+    @Query("SELECT * FROM doses WHERE id = :id LIMIT 1")
+    suspend fun buscarPorId(id: Int): Dose?
+
+    @Query("SELECT COUNT(*) FROM doses WHERE remedioId = :remedioId AND (status = 'PENDENTE' OR status = 'ADIADA')")
+    suspend fun contarPendentesPorRemedio(remedioId: Int): Int
+
+    @Query("SELECT * FROM doses WHERE remedioId = :remedioId AND (status = 'PENDENTE' OR status = 'ADIADA') ORDER BY dataHoraPrevista ASC")
+    suspend fun listarPendentesPorRemedio(remedioId: Int): List<Dose>
+
+    @Insert
+    suspend fun inserir(dose: Dose): Long
+
+    @Update
+    suspend fun atualizar(dose: Dose): Int
+
+    @Query("DELETE FROM doses WHERE id = :id")
+    suspend fun deletarPorId(id: Int): Int
+}
+
+==> app/src/main/java/com/farmacia/app/service/AvisoNotificacao.kt <==
+package com.farmacia.app.service
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import com.farmacia.app.MainActivity
+import com.farmacia.app.control.ControleNotificacao
+
+data class DadosNotificacao(
+    val idNotificacao: Int,
+    val tipoEvento: String, // "DOSE", "ESTOQUE_BAIXO", "VALIDADE_PROXIMA"
+    val titulo: String,
+    val mensagem: String,
+    val idDose: Int = 0,
+    val idLembrete: Int = 0,
+    val idRemedio: Int = 0
+)
+
+object AvisoNotificacao {
+    const val CHANNEL_ID = "canal_minha_farma"
+    private const val CHANNEL_NAME = "Lembretes e Alertas Minha Farma"
+
+    // + exibirNotificacao() : void (Passo 6 do SD11)
+    fun exibirNotificacao(context: Context, dados: DadosNotificacao) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        garantirCanal(manager)
+
+        // Verifica permissão no Android 13+ (se negada, UC11 - A3 mantém os avisos visíveis dentro do app)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permitida = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!permitida) return
+        }
+
+        // Intent ao clicar na notificação (Passo 7: clicarNotificacao)
+        val clickIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(NotificacaoReceiver.EXTRA_ACAO_CLIQUE, true)
+            putExtra(NotificacaoReceiver.EXTRA_TIPO_EVENTO, dados.tipoEvento)
+            putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, dados.idDose)
+            putExtra(NotificacaoReceiver.EXTRA_ID_REMEDIO, dados.idRemedio)
+        }
+        val clickPendingIntent = PendingIntent.getActivity(
+            context,
+            dados.idNotificacao,
+            clickIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // Intent ao descartar/dispensar a notificação (Passo 9: descartarNotificacao)
+        val deleteIntent = Intent(context, NotificacaoReceiver::class.java).apply {
+            action = NotificacaoReceiver.ACTION_DESCARTAR_NOTIFICACAO
+            putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, dados.idDose)
+        }
+        val deletePendingIntent = PendingIntent.getBroadcast(
+            context,
+            dados.idNotificacao + 50000,
+            deleteIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(dados.titulo)
+            .setContentText(dados.mensagem)
+            .setStyle(Notification.BigTextStyle().bigText(dados.mensagem))
+            .setContentIntent(clickPendingIntent)
+            .setDeleteIntent(deletePendingIntent)
+            .setAutoCancel(true)
+
+        // Botões de ação rápida diretamente na notificação para doses (UC11 Passo 3 / RNF02)
+        if (dados.tipoEvento == "DOSE" && dados.idDose > 0) {
+            val tomarIntent = Intent(context, NotificacaoReceiver::class.java).apply {
+                action = NotificacaoReceiver.ACTION_TOMAR_DOSE
+                putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, dados.idDose)
+                putExtra(NotificacaoReceiver.EXTRA_ID_NOTIFICACAO, dados.idNotificacao)
+            }
+            val tomarPending = PendingIntent.getBroadcast(
+                context,
+                dados.idDose + 10000,
+                tomarIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val adiarIntent = Intent(context, NotificacaoReceiver::class.java).apply {
+                action = NotificacaoReceiver.ACTION_ADIAR_DOSE
+                putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, dados.idDose)
+                putExtra(NotificacaoReceiver.EXTRA_ID_NOTIFICACAO, dados.idNotificacao)
+            }
+            val adiarPending = PendingIntent.getBroadcast(
+                context,
+                dados.idDose + 20000,
+                adiarIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            builder.addAction(
+                Notification.Action.Builder(null, "Tomar", tomarPending).build()
+            )
+            builder.addAction(
+                Notification.Action.Builder(null, "Adiar 15m", adiarPending).build()
+            )
+        }
+
+        manager.notify(dados.idNotificacao, builder.build())
+    }
+
+    // + clicarNotificacao() : void (Passo 7 do SD11)
+    fun clicarNotificacao(
+        controle: ControleNotificacao,
+        tipoEvento: String,
+        idDose: Int,
+        idRemedio: Int
+    ) {
+        controle.encaminharParaAcao(tipoEvento, idDose, idRemedio)
+    }
+
+    // + descartarNotificacao() : void (Passo 9 do SD11 / UC11 - A4)
+    fun descartarNotificacao(idDose: Int) {
+        // A dose permanece com status "PENDENTE" na tabela doses para registro no histórico
+    }
+
+    private fun garantirCanal(manager: NotificationManager) {
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val canal = NotificationChannel(
+                CHANNEL_ID,
+                CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Alertas de horários de doses, estoque baixo e validade de medicamentos."
+            }
+            manager.createNotificationChannel(canal)
+        }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/service/NotificacaoReceiver.kt <==
+package com.farmacia.app.service
+
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.farmacia.app.control.ControleDose
+import com.farmacia.app.control.ControleNotificacao
+import com.farmacia.app.data.FarmaciaDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+class NotificacaoReceiver : BroadcastReceiver() {
+
+    companion object {
+        const val ACTION_ALARME_DOSE = "com.farmacia.app.ACTION_ALARME_DOSE"
+        const val ACTION_TOMAR_DOSE = "com.farmacia.app.ACTION_TOMAR_DOSE"
+        const val ACTION_ADIAR_DOSE = "com.farmacia.app.ACTION_ADIAR_DOSE"
+        const val ACTION_DESCARTAR_NOTIFICACAO = "com.farmacia.app.ACTION_DESCARTAR_NOTIFICACAO"
+
+        const val EXTRA_ACAO_CLIQUE = "extra_acao_clique"
+        const val EXTRA_TIPO_EVENTO = "extra_tipo_evento"
+        const val EXTRA_ID_DOSE = "extra_id_dose"
+        const val EXTRA_ID_LEMBRETE = "extra_id_lembrete"
+        const val EXTRA_ID_NOTIFICACAO = "extra_id_notificacao"
+        const val EXTRA_ID_REMEDIO = "extra_id_remedio"
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        FarmaciaDatabase.init(appContext)
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                when (intent.action) {
+                    ACTION_ALARME_DOSE -> {
+                        val idDose = intent.getIntExtra(EXTRA_ID_DOSE, 0)
+                        val idLembrete = intent.getIntExtra(EXTRA_ID_LEMBRETE, 0)
+                        val controle = ControleNotificacao(appContext)
+                        val dados = controle.buscarDadosMensagem(idLembrete = idLembrete, idDose = idDose)
+                        if (dados != null) {
+                            AvisoNotificacao.exibirNotificacao(appContext, dados)
+                        } else {
+                            controle.verificarAlertasDiarios(dispararNoSistema = true)
+                        }
+                    }
+
+                    ACTION_TOMAR_DOSE -> {
+                        val idDose = intent.getIntExtra(EXTRA_ID_DOSE, 0)
+                        val idNotif = intent.getIntExtra(EXTRA_ID_NOTIFICACAO, 1000 + idDose)
+                        cancelarNotificacaoBarra(appContext, idNotif)
+
+                        val controleDose = ControleDose(ServicoNotificacao(appContext))
+                        val sucesso = controleDose.processarTomadaDose(idDose)
+                        if (!sucesso && controleDose.remedioSemEstoqueId != null) {
+                            AvisoNotificacao.exibirNotificacao(
+                                appContext,
+                                DadosNotificacao(
+                                    idNotificacao = 8000 + idDose,
+                                    tipoEvento = "ESTOQUE_BAIXO",
+                                    titulo = "Estoque Insuficiente",
+                                    mensagem = "Não foi possível dar baixa em '${controleDose.remedioSemEstoqueNome}'. Toque para atualizar o estoque.",
+                                    idRemedio = controleDose.remedioSemEstoqueId ?: 0
+                                )
+                            )
+                        }
+                    }
+
+                    ACTION_ADIAR_DOSE -> {
+                        val idDose = intent.getIntExtra(EXTRA_ID_DOSE, 0)
+                        val idNotif = intent.getIntExtra(EXTRA_ID_NOTIFICACAO, 1000 + idDose)
+                        cancelarNotificacaoBarra(appContext, idNotif)
+
+                        val controleDose = ControleDose(ServicoNotificacao(appContext))
+                        val adiada = controleDose.adiarDose(idDose, minutos = 15)
+                        if (!adiada) {
+                            AvisoNotificacao.exibirNotificacao(
+                                appContext,
+                                DadosNotificacao(
+                                    idNotificacao = 8500 + idDose,
+                                    tipoEvento = "DOSE",
+                                    titulo = "Limite de Adiamentos Atingido",
+                                    mensagem = controleDose.mensagemAtual ?: "Esta dose já foi adiada 3 vezes. Tome a dose.",
+                                    idDose = idDose
+                                )
+                            )
+                        }
+                    }
+
+                    ACTION_DESCARTAR_NOTIFICACAO -> {
+                        val idDose = intent.getIntExtra(EXTRA_ID_DOSE, 0)
+                        AvisoNotificacao.descartarNotificacao(idDose)
+                    }
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun cancelarNotificacaoBarra(context: Context, idNotificacao: Int) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(idNotificacao)
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/service/ServicoNotificacao.kt <==
+package com.farmacia.app.service
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+class ServicoNotificacao(private val context: Context? = null) {
+
+    fun cancelarAlarmeAtual(idDose: Int = 0, idLembrete: Int = 0) {
+        val ctx = context ?: return
+        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+
+        if (idDose > 0) {
+            val piDose = criarPendingIntent(ctx, idDose = idDose, idLembrete = idLembrete)
+            alarmManager.cancel(piDose)
+            piDose.cancel()
+        }
+
+        if (idLembrete > 0) {
+            val piLembrete = criarPendingIntent(ctx, idDose = 0, idLembrete = idLembrete)
+            alarmManager.cancel(piLembrete)
+            piLembrete.cancel()
+        }
+    }
+
+    fun agendarNovoAlarme(idDose: Int, novaDataHora: LocalDateTime, idLembrete: Int = 0) {
+        val ctx = context ?: return
+        if (idDose <= 0 && idLembrete <= 0) return
+
+        val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val triggerAtMillis = novaDataHora
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+
+        val pendingIntent = criarPendingIntent(ctx, idDose, idLembrete)
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            triggerAtMillis,
+            pendingIntent
+        )
+    }
+
+    private fun criarPendingIntent(ctx: Context, idDose: Int, idLembrete: Int): PendingIntent {
+        val intent = Intent(ctx, NotificacaoReceiver::class.java).apply {
+            action = NotificacaoReceiver.ACTION_ALARME_DOSE
+            putExtra(NotificacaoReceiver.EXTRA_ID_DOSE, idDose)
+            putExtra(NotificacaoReceiver.EXTRA_ID_LEMBRETE, idLembrete)
+        }
+        val requestCode = if (idDose > 0) idDose else (100000 + idLembrete)
+        return PendingIntent.getBroadcast(
+            ctx,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/ui/TelaLembretes.kt <==
+package com.farmacia.app.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.farmacia.app.control.ControleLembrete
+import com.farmacia.app.model.Lembrete
+import com.farmacia.app.model.Remedio
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FronteiraLembretes(controle: ControleLembrete) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    // - novoLembrete : Lembrete (Atributo de F - CADASTRAR_LEMBRETE)
+    var novoLembrete by remember { mutableStateOf<Lembrete?>(null) }
+
+    // Seleção múltipla para apagar vários lembretes de uma vez (UC10 - Passo 1)
+    var selecionadosParaExclusao by remember { mutableStateOf<Set<Int>>(emptySet()) }
+
+    LaunchedEffect(Unit) {
+        controle.carregarDados()
+    }
+
+    // + exibirMensagem(mensagem : String) : void (SD07 Passo 6, SD08 Passo 10, SD09 Passo 8)
+    LaunchedEffect(controle.mensagemAtual) {
+        controle.mensagemAtual?.let { msg ->
+            exibirMensagemLembrete(msg, snackbarHostState)
+            controle.consumirMensagem()
+        }
+    }
+
+    // + carregarLembretesPorRemedio(idRemedio : int) : void (Passos 1, 2 e 3 do SD09)
+    fun carregarLembretesPorRemedio(idRemedio: Int?) {
+        selecionadosParaExclusao = emptySet()
+        scope.launch {
+            if (idRemedio == null) {
+                controle.listarTodosLembretes()
+            } else {
+                controle.listarLembretesPorRemedio(idRemedio)
+            }
+        }
+    }
+
+    // + alternarStatusNotificacao(idLembrete : int) : void (Passos 5 e 6 do SD09)
+    fun alternarStatusNotificacao(idLembrete: Int, novoStatus: Boolean) {
+        scope.launch {
+            controle.atualizarStatusNotificacao(idLembrete, novoStatus)
+        }
+    }
+
+    // + solicitarCadastro() : void (Passos 2 e 3 do SD07)
+    fun solicitarCadastro(lembretePreenchido: Lembrete) {
+        novoLembrete = lembretePreenchido
+        scope.launch {
+            novoLembrete?.let { controle.cadastrarLembrete(it) }
+        }
+    }
+
+    // + solicitarAlteracao() : void (Passos 1 e 2 do SD08)
+    fun solicitarAlteracao(id: Int) {
+        scope.launch {
+            controle.irParaAlteracao(id)
+        }
+    }
+
+    // + confirmarAlteracao() : void (Passos 6 e 7 do SD08)
+    fun confirmarAlteracao(lembreteEditado: Lembrete) {
+        scope.launch {
+            controle.alterarLembrete(lembreteEditado)
+        }
+    }
+
+    // + confirmarExclusao() : void (Passos 3 e 4 do SD10)
+    fun confirmarExclusao() {
+        selecionadosParaExclusao = emptySet()
+        scope.launch {
+            controle.confirmarExclusaoSelecionados()
+        }
+    }
+
+    // + cancelarExclusao() : void (Passo 7 do SD10)
+    fun cancelarExclusao() {
+        controle.cancelarExclusao()
+    }
+
+    // + exibirConfirmacao() : void (Passo 2 do SD10)
+    if (controle.idsParaDelecao.isNotEmpty()) {
+        val qtd = controle.idsParaDelecao.size
+        AlertDialog(
+            onDismissRequest = { cancelarExclusao() },
+            title = {
+                Text(
+                    if (controle.avisoDosePendenteNaDelecao) "Atenção: Dose Pendente"
+                    else if (qtd > 1) "Apagar $qtd Lembretes"
+                    else "Apagar Lembrete"
+                )
+            },
+            text = {
+                Text(
+                    if (controle.avisoDosePendenteNaDelecao) {
+                        "Há lembrete selecionado com dose pendente na agenda. O histórico de doses já registradas será preservado. Deseja apagar mesmo assim?"
+                    } else if (qtd > 1) {
+                        "Deseja apagar os $qtd lembretes selecionados? O histórico de doses já tomadas será preservado."
+                    } else {
+                        "Deseja apagar este lembrete? O histórico de doses já tomadas será preservado."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { confirmarExclusao() }) {
+                    Text("Sim, Apagar", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelarExclusao() }) {
+                    Text("Não")
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        when {
+                            controle.exibindoFormulario && controle.lembreteEmEdicao != null -> "Alterar Lembrete"
+                            controle.exibindoFormulario -> "Cadastrar Lembrete"
+                            selecionadosParaExclusao.isNotEmpty() -> "${selecionadosParaExclusao.size} selecionado(s)"
+                            else -> "Meus Lembretes"
+                        }
+                    )
+                },
+                navigationIcon = {
+                    if (controle.exibindoFormulario) {
+                        IconButton(onClick = { controle.cancelarFormulario() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        }
+                    } else if (selecionadosParaExclusao.isNotEmpty()) {
+                        IconButton(onClick = { selecionadosParaExclusao = emptySet() }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpar Seleção")
+                        }
+                    }
+                },
+                actions = {
+                    if (!controle.exibindoFormulario && selecionadosParaExclusao.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                val ids = selecionadosParaExclusao.toList()
+                                scope.launch { controle.prepararDelecaoEmLote(ids) }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.Delete,
+                                contentDescription = "Apagar Selecionados",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (!controle.exibindoFormulario && selecionadosParaExclusao.isEmpty()) {
+                FloatingActionButton(onClick = { controle.irParaCadastro() }) {
+                    Icon(Icons.Default.Add, contentDescription = "Novo Lembrete")
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (controle.exibindoFormulario) {
+                // + exibirFormulario() (SD07 Passo 1) / + carregarDados(id) (SD08 Passo 5)
+                ExibirFormularioLembrete(
+                    remedios = controle.remediosDisponiveis,
+                    lembreteParaEditar = controle.lembreteEmEdicao,
+                    verificarAlertaRemedio = { remedio -> controle.verificarAlertaRemedio(remedio) },
+                    onSalvar = { lembrete ->
+                        if (controle.lembreteEmEdicao != null) {
+                            confirmarAlteracao(lembrete)
+                        } else {
+                            solicitarCadastro(lembrete)
+                        }
+                    }
+                )
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Barra de filtro por remédio (Passos 1 a 4 do SD09)
+                    if (controle.remediosDisponiveis.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = controle.filtroRemedioId == null,
+                                onClick = { carregarLembretesPorRemedio(null) },
+                                label = { Text("Todos") }
+                            )
+                            controle.remediosDisponiveis.forEach { remedio ->
+                                FilterChip(
+                                    selected = controle.filtroRemedioId == remedio.id,
+                                    onClick = { carregarLembretesPorRemedio(remedio.id) },
+                                    label = { Text(remedio.nome) }
+                                )
+                            }
+                        }
+                    }
+
+                    // + exibirListaLembretes() : void (Passo 4 do SD09)
+                    ExibirListaLembretes(
+                        lembretes = controle.listaLembretes,
+                        remedios = controle.remediosDisponiveis,
+                        selecionados = selecionadosParaExclusao,
+                        onAlternarSelecao = { id ->
+                            selecionadosParaExclusao = if (selecionadosParaExclusao.contains(id)) {
+                                selecionadosParaExclusao - id
+                            } else {
+                                selecionadosParaExclusao + id
+                            }
+                        },
+                        onAlternarStatusNotificacao = { id, status ->
+                            alternarStatusNotificacao(id, status)
+                        },
+                        onSolicitarAlteracao = { id ->
+                            solicitarAlteracao(id)
+                        },
+                        onIrParaDelecao = { id ->
+                            // Passo 1 do SD10: irParaDelecao(id)
+                            scope.launch { controle.irParaDelecao(id) }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExibirFormularioLembrete(
+    remedios: List<Remedio>,
+    lembreteParaEditar: Lembrete?,
+    verificarAlertaRemedio: (Remedio) -> String?,
+    onSalvar: (Lembrete) -> Unit
+) {
+    if (remedios.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Cadastre pelo menos um remédio na aba 'Remédios' antes de criar um lembrete (Pré-condição UC07).",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+        return
+    }
+
+    // Carrega os dados do lembrete quando em modo alteração (Passo 5 do SD08)
+    var remedioSelecionadoId by remember(lembreteParaEditar, remedios) {
+        mutableIntStateOf(lembreteParaEditar?.remedioId ?: remedios.first().id)
+    }
+    var horario by remember(lembreteParaEditar) {
+        mutableStateOf(lembreteParaEditar?.horario ?: "08:00")
+    }
+    var tipo by remember(lembreteParaEditar) {
+        mutableStateOf(lembreteParaEditar?.tipo ?: "Horário Fixo")
+    }
+    var qtdDias by remember(lembreteParaEditar) {
+        mutableStateOf((lembreteParaEditar?.qtdDias ?: 7).toString())
+    }
+    var mensagem by remember(lembreteParaEditar) {
+        mutableStateOf(lembreteParaEditar?.mensagem ?: "")
+    }
+    var statusAtivo by remember(lembreteParaEditar) {
+        mutableStateOf(lembreteParaEditar?.status ?: true)
+    }
+
+    var alertaConfirmacaoA3 by remember { mutableStateOf<String?>(null) }
+    var lembretePendenteConfirmacao by remember { mutableStateOf<Lembrete?>(null) }
+
+    val remedioAtual = remedios.find { it.id == remedioSelecionadoId }
+    val tiposAgendamento = listOf("Horário Fixo", "Intervalo em Horas", "Dias da Semana")
+
+    if (alertaConfirmacaoA3 != null && lembretePendenteConfirmacao != null) {
+        AlertDialog(
+            onDismissRequest = {
+                alertaConfirmacaoA3 = null
+                lembretePendenteConfirmacao = null
+            },
+            title = { Text("Atenção") },
+            text = { Text("${alertaConfirmacaoA3}\n\nDeseja cadastrar o lembrete mesmo assim?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val l = lembretePendenteConfirmacao!!
+                        alertaConfirmacaoA3 = null
+                        lembretePendenteConfirmacao = null
+                        onSalvar(l)
+                    }
+                ) {
+                    Text("Continuar e Salvar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        alertaConfirmacaoA3 = null
+                        lembretePendenteConfirmacao = null
+                    }
+                ) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("1. Escolha o Medicamento", fontWeight = FontWeight.Bold)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            remedios.forEach { remedio ->
+                FilterChip(
+                    selected = remedio.id == remedioSelecionadoId,
+                    onClick = { remedioSelecionadoId = remedio.id },
+                    label = {
+                        val doseTxt = remedio.calcularVolumeLiquidoMl()?.let {
+                            "${Remedio.formatarDecimal(it)} ml"
+                        } ?: "${Remedio.formatarDecimal(remedio.dosagem)} mg"
+                        Text("${remedio.nome} ($doseTxt)")
+                    }
+                )
+            }
+        }
+
+        remedioAtual?.calcularVolumeLiquidoMl()?.let { volumeMl ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Dose líquida calculada: ${Remedio.formatarDecimal(volumeMl)} ml por tomada",
+                    modifier = Modifier.padding(12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Text("2. Tipo de Agendamento", fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tiposAgendamento.forEach { opcao ->
+                FilterChip(
+                    selected = tipo == opcao,
+                    onClick = { tipo = opcao },
+                    label = { Text(opcao) }
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CampoSeletorHora(
+                valor = horario,
+                onValorAlterado = { horario = it },
+                label = "Horário (HH:mm)",
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = qtdDias,
+                onValueChange = { qtdDias = it.filter(Char::isDigit) },
+                label = { Text("Duração (dias)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+
+        OutlinedTextField(
+            value = mensagem,
+            onValueChange = { mensagem = it },
+            label = { Text("Observação / Mensagem (opcional)") },
+            placeholder = { Text("Ex: Tomar após o café da manhã") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Lembrete ativo", fontWeight = FontWeight.Medium)
+            Switch(checked = statusAtivo, onCheckedChange = { statusAtivo = it })
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Button(
+            onClick = {
+                val dias = qtdDias.toIntOrNull() ?: 0
+                val inicio = LocalDateTime.now()
+                val fim = if (dias > 0) inicio.plusDays(dias.toLong()) else inicio
+
+                val lembrete = Lembrete(
+                    id = lembreteParaEditar?.id ?: 0,
+                    remedioId = remedioSelecionadoId,
+                    horario = horario.trim(),
+                    mensagem = mensagem.trim().ifBlank {
+                        "Hora de tomar ${remedioAtual?.nome ?: "seu medicamento"}"
+                    },
+                    status = statusAtivo,
+                    dataInicio = inicio.toString(),
+                    dataFim = fim.toString(),
+                    qtdDias = dias,
+                    tipo = tipo
+                )
+
+                val alerta = remedioAtual?.let { verificarAlertaRemedio(it) }
+                if (alerta != null && lembreteParaEditar == null) {
+                    alertaConfirmacaoA3 = alerta
+                    lembretePendenteConfirmacao = lembrete
+                } else {
+                    onSalvar(lembrete)
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text(if (lembreteParaEditar != null) "Confirmar Alteração" else "Cadastrar Lembrete")
+        }
+    }
+}
+
+private suspend fun exibirMensagemLembrete(mensagem: String, snackbarHostState: SnackbarHostState) {
+    snackbarHostState.showSnackbar(mensagem)
+}
+
+@Composable
+private fun ExibirListaLembretes(
+    lembretes: List<Lembrete>,
+    remedios: List<Remedio>,
+    selecionados: Set<Int>,
+    onAlternarSelecao: (Int) -> Unit,
+    onAlternarStatusNotificacao: (Int, Boolean) -> Unit,
+    onSolicitarAlteracao: (Int) -> Unit,
+    onIrParaDelecao: (Int) -> Unit
+) {
+    if (lembretes.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Nenhum lembrete encontrado.\nToque no botão + para programar um horário.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(lembretes, key = { it.id }) { lembrete ->
+                val remedio = remedios.find { it.id == lembrete.remedioId }
+                val marcado = selecionados.contains(lembrete.id)
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = marcado,
+                                    onCheckedChange = { onAlternarSelecao(lembrete.id) }
+                                )
+                                Column {
+                                    Text(
+                                        text = "${lembrete.horario} • ${remedio?.nome ?: "Medicamento"}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Modalidade: ${lembrete.tipo}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = lembrete.status,
+                                onCheckedChange = { onAlternarStatusNotificacao(lembrete.id, it) }
+                            )
+                        }
+
+                        Text("Duração: ${lembrete.periodoFormatado()}")
+                        Text("Aviso: ${lembrete.mensagem}", style = MaterialTheme.typography.bodySmall)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            IconButton(onClick = { onSolicitarAlteracao(lembrete.id) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Alterar Lembrete")
+                            }
+                            IconButton(onClick = { onIrParaDelecao(lembrete.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Apagar Lembrete")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/ui/TelaRemedios.kt <==
+package com.farmacia.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.farmacia.app.control.ControleRemedio
+import com.farmacia.app.model.Remedio
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FronteiraRemedios(controle: ControleRemedio) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var novoRemedio by remember { mutableStateOf<Remedio?>(null) }
+    var remedioParaDeletar by remember { mutableStateOf<Remedio?>(null) }
+
+    LaunchedEffect(Unit) {
+        controle.carregarRemedios()
+    }
+
+    LaunchedEffect(controle.mensagemAtual) {
+        controle.mensagemAtual?.let { mensagem ->
+            snackbarHostState.showSnackbar(mensagem)
+            controle.consumirMensagem()
+        }
+    }
+
+    fun solicitarCadastro(remedioPreenchido: Remedio) {
+        novoRemedio = remedioPreenchido
+        scope.launch {
+            novoRemedio?.let { controle.cadastrarRemedio(it) }
+        }
+    }
+
+    fun solicitarAlteracao(remedioEditado: Remedio) {
+        scope.launch {
+            controle.alterarRemedio(remedioEditado)
+        }
+    }
+
+    remedioParaDeletar?.let { remedio ->
+        AlertDialog(
+            onDismissRequest = { remedioParaDeletar = null },
+            title = { Text("Excluir Remédio") },
+            text = {
+                Text("Deseja realmente excluir '${remedio.nome}'? Os lembretes associados a este medicamento também serão apagados.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val idExcluir = remedio.id
+                        remedioParaDeletar = null
+                        scope.launch { controle.irParaDelecao(idExcluir) }
+                    }
+                ) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { remedioParaDeletar = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        when {
+                            !controle.exibindoFormulario -> "Meus Remédios"
+                            controle.remedioEmEdicao != null -> "Alterar Remédio"
+                            else -> "Cadastrar Remédio"
+                        }
+                    )
+                },
+                navigationIcon = {
+                    if (controle.exibindoFormulario) {
+                        IconButton(onClick = { controle.cancelarFormulario() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
+                        }
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (!controle.exibindoFormulario) {
+                FloatingActionButton(onClick = { controle.irParaCadastro() }) {
+                    Icon(Icons.Default.Add, contentDescription = "Novo Remédio")
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (controle.exibindoFormulario) {
+                ExibirFormularioRemedio(
+                    remedioParaEditar = controle.remedioEmEdicao,
+                    onSolicitarSalvar = { remedio ->
+                        if (controle.remedioEmEdicao != null) {
+                            solicitarAlteracao(remedio)
+                        } else {
+                            solicitarCadastro(remedio)
+                        }
+                    }
+                )
+            } else {
+                ListaRemedios(
+                    remedios = controle.listaRemedios,
+                    onAlterar = { id ->
+                        scope.launch { controle.irParaAlteracao(id) }
+                    },
+                    onSolicitarDelecao = { remedio ->
+                        remedioParaDeletar = remedio
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExibirFormularioRemedio(
+    remedioParaEditar: Remedio?,
+    onSolicitarSalvar: (Remedio) -> Unit
+) {
+    var nome by remember(remedioParaEditar) { mutableStateOf(remedioParaEditar?.nome ?: "") }
+    var lote by remember(remedioParaEditar) { mutableStateOf(remedioParaEditar?.lote ?: "") }
+    var dosagem by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.let { Remedio.formatarDecimal(it.dosagem) } ?: "")
+    }
+    var frequenciaHoras by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.frequenciaHoras?.toString() ?: "")
+    }
+    var qtdEstoque by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.let { Remedio.formatarDecimal(it.qtdEstoque) } ?: "")
+    }
+    var estoqueMin by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.let { Remedio.formatarDecimal(it.estoqueMin) } ?: "")
+    }
+    var validadeTexto by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.validadeFormatada()?.filter(Char::isDigit) ?: "")
+    }
+    var diasAlertaValidade by remember(remedioParaEditar) {
+        mutableStateOf((remedioParaEditar?.diasAlertaValidade ?: 30).toString())
+    }
+    var usoContinuo by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.usoContinuo ?: false)
+    }
+    var ehLiquido by remember(remedioParaEditar) {
+        mutableStateOf(remedioParaEditar?.ehLiquido ?: false)
+    }
+    var concentracaoMgMl by remember(remedioParaEditar) {
+        mutableStateOf(
+            if (remedioParaEditar != null && remedioParaEditar.concentracaoMgMl > 0.0) {
+                Remedio.formatarDecimal(remedioParaEditar.concentracaoMgMl)
+            } else ""
+        )
+    }
+
+    val doseCalculadaMl = remember(dosagem, concentracaoMgMl, ehLiquido) {
+        val d = parseDecimalPositivo(dosagem)
+        val c = parseDecimalPositivo(concentracaoMgMl)
+        if (ehLiquido && d > 0.0 && c > 0.0) Remedio.formatarDecimal(d / c) else null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        OutlinedTextField(
+            value = nome,
+            onValueChange = { nome = it },
+            label = { Text("Nome do Remédio (ex: Dipirona)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        OutlinedTextField(
+            value = lote,
+            onValueChange = { lote = it },
+            label = { Text("Lote (ex: L2026A)") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = dosagem,
+                onValueChange = { dosagem = filtrarDecimal(it) },
+                label = { Text("Dosagem (mg)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = frequenciaHoras,
+                onValueChange = { frequenciaHoras = it.filter(Char::isDigit) },
+                label = { Text("Frequência (h)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = qtdEstoque,
+                onValueChange = { qtdEstoque = filtrarDecimal(it) },
+                label = { Text(if (ehLiquido) "Estoque (ml)" else "Qtd. Estoque") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+            OutlinedTextField(
+                value = estoqueMin,
+                onValueChange = { estoqueMin = filtrarDecimal(it) },
+                label = { Text("Estoque Mínimo") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CampoSeletorData(
+                valorDigitos = validadeTexto,
+                onValorAlterado = { validadeTexto = it },
+                label = "Validade (DD/MM/AAAA)",
+                modifier = Modifier.weight(1.4f)
+            )
+            OutlinedTextField(
+                value = diasAlertaValidade,
+                onValueChange = { diasAlertaValidade = it.filter(Char::isDigit) },
+                label = { Text("Alerta (dias)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+                singleLine = true
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Medicamento de uso contínuo", fontWeight = FontWeight.Medium)
+                Text(
+                    "Ativa alerta de recompra ao atingir estoque mínimo",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(checked = usoContinuo, onCheckedChange = { usoContinuo = it })
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Medicamento líquido (gotas/xarope)", fontWeight = FontWeight.Medium)
+                Text(
+                    "Calcula automaticamente o volume em ml por dose",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(checked = ehLiquido, onCheckedChange = { ehLiquido = it })
+        }
+
+        if (ehLiquido) {
+            OutlinedTextField(
+                value = concentracaoMgMl,
+                onValueChange = { concentracaoMgMl = filtrarDecimal(it) },
+                label = { Text("Concentração (mg/ml)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            if (doseCalculadaMl != null) {
+                Text(
+                    text = "Volume calculado por dose: $doseCalculadaMl ml",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Button(
+            onClick = {
+                val remedio = Remedio(
+                    id = remedioParaEditar?.id ?: 0,
+                    nome = nome.trim(),
+                    lote = lote.trim(),
+                    dosagem = parseDecimalPositivo(dosagem),
+                    frequenciaHoras = frequenciaHoras.toIntOrNull() ?: 0,
+                    qtdEstoque = if (qtdEstoque.isBlank()) -1.0 else parseDecimalPositivo(qtdEstoque),
+                    estoqueMin = if (estoqueMin.isBlank()) -1.0 else parseDecimalPositivo(estoqueMin),
+                    validade = converterDataParaInt(validadeTexto),
+                    diasAlertaValidade = diasAlertaValidade.toIntOrNull() ?: 0,
+                    usoContinuo = usoContinuo,
+                    ehLiquido = ehLiquido,
+                    concentracaoMgMl = if (ehLiquido) parseDecimalPositivo(concentracaoMgMl) else 0.0
+                )
+                onSolicitarSalvar(remedio)
+            },
+            modifier = Modifier.fillMaxWidth().height(50.dp)
+        ) {
+            Text(if (remedioParaEditar != null) "Salvar Alterações" else "Cadastrar Remédio")
+        }
+    }
+}
+
+@Composable
+private fun ListaRemedios(
+    remedios: List<Remedio>,
+    onAlterar: (Int) -> Unit,
+    onSolicitarDelecao: (Remedio) -> Unit
+) {
+    if (remedios.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                "Nenhum remédio cadastrado.\nToque no botão + para adicionar.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(remedios, key = { it.id }) { remedio ->
+                val alertaEstoqueBaixo = remedio.estoqueBaixo()
+                val alertaEstoqueZero = remedio.estoqueZerado()
+                val alertaValidade = remedio.validadeProxima()
+                val volumeMl = remedio.calcularVolumeLiquidoMl()
+
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${remedio.nome} (${Remedio.formatarDecimal(remedio.dosagem)}mg)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "Lote: ${remedio.lote} • ${if (remedio.usoContinuo) "Uso contínuo" else "Uso temporário"}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Row {
+                                IconButton(onClick = { onAlterar(remedio.id) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Alterar")
+                                }
+                                IconButton(onClick = { onSolicitarDelecao(remedio) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Deletar")
+                                }
+                            }
+                        }
+
+                        if (volumeMl != null) {
+                            Text(
+                                text = "Dose líquida: ${Remedio.formatarDecimal(volumeMl)} ml (${Remedio.formatarDecimal(remedio.concentracaoMgMl)} mg/ml)",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        val unidade = if (remedio.ehLiquido) "ml" else "un."
+                        Text("Frequência: a cada ${remedio.frequenciaHoras}h")
+                        Text(
+                            "Estoque: ${Remedio.formatarDecimal(remedio.qtdEstoque)} $unidade " +
+                                "(Mín: ${Remedio.formatarDecimal(remedio.estoqueMin)} $unidade)"
+                        )
+                        Text("Validade: ${remedio.validadeFormatada()} (alerta ${remedio.diasAlertaValidade}d antes)")
+
+                        if (alertaEstoqueZero || alertaEstoqueBaixo || alertaValidade) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = "Alerta",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                val aviso = buildList {
+                                    if (alertaEstoqueZero) add("Estoque zerado")
+                                    else if (alertaEstoqueBaixo) add("Estoque baixo (recomprar)")
+                                    if (alertaValidade) add("Validade próxima")
+                                }.joinToString(" • ")
+                                Text(aviso, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun filtrarDecimal(texto: String): String {
+    return texto.filter { it.isDigit() || it == '.' || it == ',' }
+}
+
+private fun parseDecimalPositivo(texto: String): Double {
+    return texto.trim().replace(',', '.').toDoubleOrNull() ?: -1.0
+}
+
+private fun converterDataParaInt(dataTexto: String): Int {
+    val digitos = dataTexto.filter(Char::isDigit)
+    if (digitos.length != 8) return 0
+    val dia = digitos.substring(0, 2)
+    val mes = digitos.substring(2, 4)
+    val ano = digitos.substring(4, 8)
+    return "$ano$mes$dia".toIntOrNull() ?: 0
+}
+
+==> app/src/main/java/com/farmacia/app/ui/ComponentesDataHora.kt <==
+package com.farmacia.app.ui
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Transformação visual para campos de data com 8 dígitos (DDMMAAAA),
+ * inserindo as barras "/" sem deslocar incorretamente a posição do cursor.
+ */
+class DateVisualTransformation : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val trimmed = if (text.text.length >= 8) text.text.substring(0..7) else text.text
+        var out = ""
+        for (i in trimmed.indices) {
+            out += trimmed[i]
+            if (i == 1 || i == 3) {
+                out += "/"
+            }
+        }
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                if (offset <= 1) return minOf(offset, out.length)
+                if (offset <= 3) return minOf(offset + 1, out.length)
+                if (offset <= 8) return minOf(offset + 2, out.length)
+                return out.length
+            }
+
+            override fun transformedToOriginal(offset: Int): Int {
+                if (offset <= 2) return minOf(offset, trimmed.length)
+                if (offset <= 5) return minOf(maxOf(0, offset - 1), trimmed.length)
+                if (offset <= 10) return minOf(maxOf(0, offset - 2), trimmed.length)
+                return trimmed.length
+            }
+        }
+
+        return TransformedText(AnnotatedString(out), offsetMapping)
+    }
+}
+
+/**
+ * Campo de seleção de data híbrido:
+ * - Permite digitação rápida via teclado numérico com máscara visual DD/MM/AAAA.
+ * - Oferece ícone de calendário para seleção gráfica via DatePickerDialog do Material 3.
+ *
+ * @param valorDigitos String com até 8 dígitos numéricos puros (DDMMAAAA).
+ * @param onValorAlterado Callback invocado ao alterar a data, recebendo os dígitos puros (até 8 dígitos).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CampoSeletorData(
+    valorDigitos: String,
+    onValorAlterado: (String) -> Unit,
+    label: String = "Data (DD/MM/AAAA)",
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    var mostrarPicker by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = valorDigitos,
+        onValueChange = { novoValor ->
+            val digitos = novoValor.filter(Char::isDigit).take(8)
+            onValorAlterado(digitos)
+        },
+        label = { Text(label) },
+        placeholder = { Text("DD/MM/AAAA") },
+        visualTransformation = DateVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        trailingIcon = {
+            IconButton(onClick = { mostrarPicker = true }) {
+                Icon(
+                    imageVector = Icons.Default.CalendarToday,
+                    contentDescription = "Selecionar data"
+                )
+            }
+        },
+        singleLine = true,
+        modifier = modifier
+    )
+
+    if (mostrarPicker) {
+        val milisIniciais: Long? = remember(valorDigitos) {
+            if (valorDigitos.length == 8) {
+                try {
+                    val dia = valorDigitos.substring(0, 2).toInt()
+                    val mes = valorDigitos.substring(2, 4).toInt()
+                    val ano = valorDigitos.substring(4, 8).toInt()
+                    LocalDate.of(ano, mes, dia)
+                        .atStartOfDay(ZoneId.of("UTC"))
+                        .toInstant()
+                        .toEpochMilli()
+                } catch (e: Exception) {
+                    null
+                }
+            } else null
+        }
+
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = milisIniciais ?: System.currentTimeMillis()
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { mostrarPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val data = Instant.ofEpochMilli(millis)
+                            .atZone(ZoneId.of("UTC"))
+                            .toLocalDate()
+                        val digitos = "%02d%02d%04d".format(
+                            data.dayOfMonth,
+                            data.monthValue,
+                            data.year
+                        )
+                        onValorAlterado(digitos)
+                    }
+                    mostrarPicker = false
+                }) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarPicker = false }) {
+                    Text("Cancelar")
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+/**
+ * Campo de seleção de horário híbrido:
+ * - Permite digitação direta no formato HH:mm.
+ * - Oferece ícone de relógio para seleção gráfica via TimePicker do Material 3.
+ *
+ * @param valor String com o horário (ex: "08:00").
+ * @param onValorAlterado Callback invocado ao alterar o horário, recebendo a string formatada.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CampoSeletorHora(
+    valor: String,
+    onValorAlterado: (String) -> Unit,
+    label: String = "Hora (HH:mm)",
+    modifier: Modifier = Modifier.fillMaxWidth()
+) {
+    var mostrarPicker by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = valor,
+        onValueChange = { novoValor ->
+            val filtrado = novoValor.filter { it.isDigit() || it == ':' }.take(5)
+            onValorAlterado(filtrado)
+        },
+        label = { Text(label) },
+        placeholder = { Text("08:00") },
+        trailingIcon = {
+            IconButton(onClick = { mostrarPicker = true }) {
+                Icon(
+                    imageVector = Icons.Default.Schedule,
+                    contentDescription = "Selecionar horário"
+                )
+            }
+        },
+        singleLine = true,
+        modifier = modifier
+    )
+
+    if (mostrarPicker) {
+        val (horaInicial, minutoInicial) = remember(valor) {
+            try {
+                val t = LocalTime.parse(valor, DateTimeFormatter.ofPattern("HH:mm"))
+                Pair(t.hour, t.minute)
+            } catch (e: Exception) {
+                Pair(8, 0)
+            }
+        }
+
+        val timePickerState = rememberTimePickerState(
+            initialHour = horaInicial,
+            initialMinute = minutoInicial,
+            is24Hour = true
+        )
+
+        AlertDialog(
+            onDismissRequest = { mostrarPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val formatada = "%02d:%02d".format(
+                            timePickerState.hour,
+                            timePickerState.minute
+                        )
+                        onValorAlterado(formatada)
+                        mostrarPicker = false
+                    }
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mostrarPicker = false }) {
+                    Text("Cancelar")
+                }
+            },
+            text = {
+                TimePicker(state = timePickerState)
+            }
+        )
+    }
+}
+
+==> app/src/main/java/com/farmacia/app/ui/TelaDoses.kt <==
+package com.farmacia.app.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.farmacia.app.control.ControleDose
+import com.farmacia.app.model.Dose
+import com.farmacia.app.model.Remedio
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FronteiraDoses(
+    controle: ControleDose,
+    onIrParaAtualizarEstoque: (Int) -> Unit,
+    onTestarNotificacao: () -> Unit = {}
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var subAbaSelecionada by remember { mutableIntStateOf(0) }
+    var exibirDialogoNovaDose by remember { mutableStateOf(false) }
+    var doseParaAdiar by remember { mutableStateOf<Dose?>(null) }
+    var doseParaEditar by remember { mutableStateOf<Dose?>(null) }
+    var doseParaExcluir by remember { mutableStateOf<Dose?>(null) }
+
+    LaunchedEffect(Unit) {
+        controle.carregarDados()
+    }
+
+    LaunchedEffect(controle.mensagemAtual) {
+        controle.mensagemAtual?.let { msg ->
+            exibirMensagemDose(msg, snackbarHostState)
+            controle.consumirMensagem()
+        }
+    }
+
+    fun confirmarDose(idDose: Int) {
+        scope.launch {
+            controle.processarTomadaDose(idDose)
+        }
+    }
+
+    fun solicitarAdiamento(dose: Dose) {
+        doseParaAdiar = dose
+    }
+
+    // Diálogo: Estoque insuficiente (RN04)
+    controle.remedioSemEstoqueId?.let { remedioId ->
+        AlertDialog(
+            onDismissRequest = { controle.fecharDialogoSemEstoque() },
+            title = { Text("Estoque Insuficiente (RN04)") },
+            text = {
+                Text(
+                    "O estoque de '${controle.remedioSemEstoqueNome}' está zerado ou insuficiente para esta dose. " +
+                        "Deseja atualizar o estoque agora?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        controle.fecharDialogoSemEstoque()
+                        onIrParaAtualizarEstoque(remedioId)
+                    }
+                ) {
+                    Text("Atualizar Estoque")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { controle.fecharDialogoSemEstoque() }) {
+                    Text("Fechar")
+                }
+            }
+        )
+    }
+
+    // Diálogo: F - OPÇÕES_ADIAR (SD04)
+    doseParaAdiar?.let { dose ->
+        FronteiraOpcoesAdiar(
+            dose = dose,
+            onDismiss = { doseParaAdiar = null },
+            onConfirmarAdiamento = { minutosSelecionados ->
+                val idDose = dose.id
+                doseParaAdiar = null
+                scope.launch {
+                    controle.adiarDose(idDose, minutosSelecionados)
+                }
+            }
+        )
+    }
+
+    // Diálogo: Modificar Dose
+    doseParaEditar?.let { dose ->
+        DialogoEditarDose(
+            dose = dose,
+            onDismiss = { doseParaEditar = null },
+            onSalvar = { novaData, novaHora, novaDesc, novoStatus ->
+                val idDose = dose.id
+                doseParaEditar = null
+                scope.launch {
+                    controle.alterarDose(idDose, novaData, novaHora, novaDesc, novoStatus)
+                }
+            }
+        )
+    }
+
+    // Diálogo: Confirmar Exclusão da Dose
+    doseParaExcluir?.let { dose ->
+        AlertDialog(
+            onDismissRequest = { doseParaExcluir = null },
+            title = { Text("Excluir Dose") },
+            text = {
+                Text(
+                    "Deseja realmente excluir esta dose de '${dose.remedioNomeSnapshot}' " +
+                        "(${dose.dataHoraPrevistaFormatada()})?"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val idExcluir = dose.id
+                        doseParaExcluir = null
+                        scope.launch { controle.excluirDose(idExcluir) }
+                    }
+                ) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { doseParaExcluir = null }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (exibirDialogoNovaDose) {
+        DialogoAgendarDose(
+            remedios = controle.remediosDisponiveis,
+            onDismiss = { exibirDialogoNovaDose = false },
+            onConfirmar = { remedio ->
+                exibirDialogoNovaDose = false
+                scope.launch { controle.agendarDoseParaRemedio(remedio, minutosAPartirDeAgora = 0) }
+            }
+        )
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Controle de Doses") },
+                actions = {
+                    IconButton(onClick = onTestarNotificacao) {
+                        Icon(Icons.Default.Notifications, contentDescription = "Testar Notificação (UC11)")
+                    }
+                    IconButton(onClick = { scope.launch { controle.carregarDados() } }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            if (subAbaSelecionada == 0) {
+                FloatingActionButton(onClick = { exibirDialogoNovaDose = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Agendar Dose")
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            TabRow(selectedTabIndex = subAbaSelecionada) {
+                Tab(
+                    selected = subAbaSelecionada == 0,
+                    onClick = { subAbaSelecionada = 0 },
+                    text = { Text("Pendentes (${controle.dosesPendentes.size})") }
+                )
+                Tab(
+                    selected = subAbaSelecionada == 1,
+                    onClick = { subAbaSelecionada = 1 },
+                    text = { Text("Histórico (${controle.historicoDoses.size})") }
+                )
+            }
+
+            if (subAbaSelecionada == 0) {
+                ListaDosesPendentes(
+                    doses = controle.dosesPendentes,
+                    onConfirmarDose = { idDose -> confirmarDose(idDose) },
+                    onSolicitarAdiamento = { dose -> solicitarAdiamento(dose) },
+                    onEditar = { dose -> doseParaEditar = dose },
+                    onExcluir = { dose -> doseParaExcluir = dose }
+                )
+            } else {
+                ListaHistoricoDoses(
+                    doses = controle.historicoDoses,
+                    onEditar = { dose -> doseParaEditar = dose },
+                    onExcluir = { dose -> doseParaExcluir = dose }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoEditarDose(
+    dose: Dose,
+    onDismiss: () -> Unit,
+    onSalvar: (String, String, String, String) -> Unit
+) {
+    var dataDigitos by remember(dose) {
+        mutableStateOf(dose.dataPrevistaInput().filter(Char::isDigit))
+    }
+    var horaTexto by remember(dose) { mutableStateOf(dose.horaPrevistaInput()) }
+    var descricao by remember(dose) { mutableStateOf(dose.descricaoDoseSnapshot) }
+    var statusSelecionado by remember(dose) { mutableStateOf(dose.status) }
+
+    val statusOpcoes = listOf("PENDENTE", "ADIADA", "TOMADA")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Modificar Dose (${dose.remedioNomeSnapshot})") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = descricao,
+                    onValueChange = { descricao = it },
+                    label = { Text("Quantidade / Descrição") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CampoSeletorData(
+                        valorDigitos = dataDigitos,
+                        onValorAlterado = { dataDigitos = it },
+                        label = "Data (DD/MM/AAAA)",
+                        modifier = Modifier.weight(1.3f)
+                    )
+                    CampoSeletorHora(
+                        valor = horaTexto,
+                        onValorAlterado = { horaTexto = it },
+                        label = "Hora (HH:mm)",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Status da Dose:", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    statusOpcoes.forEach { opcao ->
+                        FilterChip(
+                            selected = statusSelecionado == opcao,
+                            onClick = { statusSelecionado = opcao },
+                            label = { Text(opcao) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val dataParaSalvar = if (dataDigitos.length == 8) {
+                        "${dataDigitos.substring(0, 2)}/${dataDigitos.substring(2, 4)}/${dataDigitos.substring(4, 8)}"
+                    } else {
+                        dataDigitos
+                    }
+                    onSalvar(dataParaSalvar, horaTexto, descricao, statusSelecionado)
+                }
+            ) {
+                Text("Salvar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+@Composable
+private fun FronteiraOpcoesAdiar(
+    dose: Dose,
+    onDismiss: () -> Unit,
+    onConfirmarAdiamento: (Int) -> Unit
+) {
+    val opcoesTempo = remember { listOf(5, 10, 15, 30, 60) }
+    var tempoSelecionado by remember { mutableIntStateOf(15) }
+
+    fun selecionarTempo(minutos: Int) {
+        tempoSelecionado = minutos
+    }
+
+    fun confirmarAdiamento() {
+        onConfirmarAdiamento(tempoSelecionado)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Adiar Dose (${dose.remedioNomeSnapshot})") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Selecione por quanto tempo deseja adiar (${dose.qtdAdiamentos}/3 adiamentos usados):",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                opcoesTempo.forEach { minutos ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = tempoSelecionado == minutos,
+                            onClick = { selecionarTempo(minutos) }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (minutos == 60) "1 hora (60 min)" else "$minutos minutos",
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { confirmarAdiamento() }) {
+                Text("Confirmar Adiamento")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+private suspend fun exibirMensagemDose(mensagem: String, snackbarHostState: SnackbarHostState) {
+    snackbarHostState.showSnackbar(mensagem)
+}
+
+@Composable
+private fun ListaDosesPendentes(
+    doses: List<Dose>,
+    onConfirmarDose: (Int) -> Unit,
+    onSolicitarAdiamento: (Dose) -> Unit,
+    onEditar: (Dose) -> Unit,
+    onExcluir: (Dose) -> Unit
+) {
+    if (doses.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "Nenhuma dose pendente no momento.\nToque no botão + para gerar uma dose de um remédio cadastrado.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(doses, key = { it.id }) { dose ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = dose.remedioNomeSnapshot,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (dose.status == "ADIADA") "ADIADA (${dose.qtdAdiamentos}/3)"
+                                    else "PENDENTE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row {
+                                IconButton(onClick = { onEditar(dose) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Modificar Dose")
+                                }
+                                IconButton(onClick = { onExcluir(dose) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Excluir Dose")
+                                }
+                            }
+                        }
+
+                        Text("Quantidade a tomar: ${dose.descricaoDoseSnapshot}")
+                        Text("Horário previsto: ${dose.dataHoraPrevistaFormatada()}")
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = { onConfirmarDose(dose.id) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Tomar")
+                            }
+
+                            OutlinedButton(
+                                onClick = { onSolicitarAdiamento(dose) },
+                                enabled = dose.qtdAdiamentos < 3,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    if (dose.qtdAdiamentos >= 3) "Limite (3/3)"
+                                    else "Adiar (${dose.qtdAdiamentos}/3)"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListaHistoricoDoses(
+    doses: List<Dose>,
+    onEditar: (Dose) -> Unit,
+    onExcluir: (Dose) -> Unit
+) {
+    if (doses.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "O histórico de doses ainda está vazio.",
+                style = MaterialTheme.typography.bodyLarge
+            )
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            items(doses, key = { it.id }) { dose ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(dose.remedioNomeSnapshot, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = dose.status,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when (dose.status) {
+                                        "TOMADA" -> MaterialTheme.colorScheme.primary
+                                        "ADIADA" -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            Row {
+                                IconButton(onClick = { onEditar(dose) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Modificar Dose")
+                                }
+                                IconButton(onClick = { onExcluir(dose) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Excluir Dose")
+                                }
+                            }
+                        }
+                        Text("Dose: ${dose.descricaoDoseSnapshot}", style = MaterialTheme.typography.bodySmall)
+                        Text("Prevista: ${dose.dataHoraPrevistaFormatada()}", style = MaterialTheme.typography.bodySmall)
+                        dose.dataHoraTomadaFormatada()?.let { tomadaEm ->
+                            Text("Tomada em: $tomadaEm", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (dose.qtdAdiamentos > 0) {
+                            Text("Adiamentos registrados: ${dose.qtdAdiamentos}/3", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogoAgendarDose(
+    remedios: List<Remedio>,
+    onDismiss: () -> Unit,
+    onConfirmar: (Remedio) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Gerar Dose Pendente") },
+        text = {
+            if (remedios.isEmpty()) {
+                Text("Cadastre um remédio na aba 'Remédios' antes de agendar uma dose.")
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 280.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(remedios, key = { it.id }) { remedio ->
+                        OutlinedButton(
+                            onClick = { onConfirmar(remedio) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("${remedio.nome} (${Remedio.formatarDecimal(remedio.dosagem)}mg)")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+==> app/src/main/java/com/farmacia/app/ui/TelaPrincipal.kt <==
+package com.farmacia.app.ui
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.farmacia.app.control.ControleDose
+import com.farmacia.app.control.ControleLembrete
+import com.farmacia.app.control.ControleNotificacao
+import com.farmacia.app.control.ControleRemedio
+import com.farmacia.app.service.AvisoNotificacao
+import com.farmacia.app.service.NotificacaoReceiver
+import com.farmacia.app.service.ServicoNotificacao
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.Medication
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Schedule
+
+enum class AbaMenu(val titulo: String, val icone: ImageVector) {
+    DOSES("Doses", Icons.Default.Schedule),
+    REMEDIOS("Remédios", Icons.Default.Medication),
+    LEMBRETES("Lembretes", Icons.Default.Notifications)
+}
+
+@Composable
+fun TelaPrincipal(intentRecebido: Intent? = null) {
+    val context = LocalContext.current
+    var abaSelecionada by remember { mutableStateOf(AbaMenu.DOSES) }
+    val servicoNotificacao = remember { ServicoNotificacao(context.applicationContext) }
+    val controleRemedio = remember { ControleRemedio() }
+    val controleDose = remember { ControleDose(servicoNotificacao) }
+    val controleLembrete = remember { ControleLembrete(servicoNotificacao) }
+    val controleNotificacao = remember { ControleNotificacao(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+
+    // Solicita permissão de notificação no Android 13+ (inclui Android 16)
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        // Passo 1 do SD11: verificarAlertasDiarios() ao abrir o app
+        controleNotificacao.verificarAlertasDiarios(dispararNoSistema = false)
+    }
+
+    // Passo 7 do SD11: Trata o clique na notificação do Android
+    LaunchedEffect(intentRecebido) {
+        if (intentRecebido?.getBooleanExtra(NotificacaoReceiver.EXTRA_ACAO_CLIQUE, false) == true) {
+            val tipo = intentRecebido.getStringExtra(NotificacaoReceiver.EXTRA_TIPO_EVENTO) ?: "DOSE"
+            val idDose = intentRecebido.getIntExtra(NotificacaoReceiver.EXTRA_ID_DOSE, 0)
+            val idRemedio = intentRecebido.getIntExtra(NotificacaoReceiver.EXTRA_ID_REMEDIO, 0)
+            intentRecebido.removeExtra(NotificacaoReceiver.EXTRA_ACAO_CLIQUE)
+
+            AvisoNotificacao.clicarNotificacao(controleNotificacao, tipo, idDose, idRemedio)
+        }
+    }
+
+    // Passo 8 do SD11: encaminharParaAcao() -> abre a tela correspondente ao tipo de alerta
+    LaunchedEffect(controleNotificacao.acaoEncaminhada) {
+        val acao = controleNotificacao.acaoEncaminhada ?: return@LaunchedEffect
+        controleNotificacao.consumirAcaoEncaminhada()
+
+        when (acao.tipoEvento) {
+            "ESTOQUE_BAIXO", "VALIDADE_PROXIMA" -> {
+                abaSelecionada = AbaMenu.REMEDIOS
+                if (acao.idRemedio > 0) {
+                    controleRemedio.irParaAlteracao(acao.idRemedio)
+                }
+            }
+            else -> {
+                abaSelecionada = AbaMenu.DOSES
+                controleDose.carregarDados()
+            }
+        }
+    }
+
+    val formularioAberto =
+        (abaSelecionada == AbaMenu.REMEDIOS && controleRemedio.exibindoFormulario) ||
+            (abaSelecionada == AbaMenu.LEMBRETES && controleLembrete.exibindoFormulario)
+
+    Scaffold(
+        bottomBar = {
+            if (!formularioAberto) {
+                NavigationBar {
+                    AbaMenu.entries.forEach { aba ->
+                        NavigationBarItem(
+                            selected = abaSelecionada == aba,
+                            onClick = { abaSelecionada = aba },
+                            icon = { Icon(aba.icone, contentDescription = aba.titulo) },
+                            label = { Text(aba.titulo) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+            // UC11 - Fluxo Alternativo A3: Banner interno para avisos ativos mesmo se notificações estiverem desativadas
+            val primeiroAviso = controleNotificacao.avisosInternos.firstOrNull()
+            if (primeiroAviso != null && !formularioAberto) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = primeiroAviso.titulo,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = primeiroAviso.mensagem,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                controleNotificacao.dispensarAvisoInterno(primeiroAviso.idNotificacao)
+                                AvisoNotificacao.clicarNotificacao(
+                                    controleNotificacao,
+                                    primeiroAviso.tipoEvento,
+                                    primeiroAviso.idDose,
+                                    primeiroAviso.idRemedio
+                                )
+                            }
+                        ) {
+                            Text("Ver")
+                        }
+                        IconButton(
+                            onClick = {
+                                controleNotificacao.dispensarAvisoInterno(primeiroAviso.idNotificacao)
+                            }
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Dispensar aviso")
+                        }
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (abaSelecionada) {
+                    AbaMenu.DOSES -> FronteiraDoses(
+                        controle = controleDose,
+                        onIrParaAtualizarEstoque = { remedioId ->
+                            abaSelecionada = AbaMenu.REMEDIOS
+                            scope.launch { controleRemedio.irParaAlteracao(remedioId) }
+                        },
+                        onTestarNotificacao = {
+                            scope.launch { controleNotificacao.dispararNotificacaoTeste() }
+                        }
+                    )
+                    AbaMenu.REMEDIOS -> FronteiraRemedios(controle = controleRemedio)
+                    AbaMenu.LEMBRETES -> FronteiraLembretes(controle = controleLembrete)
+                }
+            }
+        }
+    }
+}
+
+==> app/src/main/AndroidManifest.xml <==
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:label="Minha Farma"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".service.NotificacaoReceiver"
+            android:exported="false" />
+
+    </application>
+</manifest>
