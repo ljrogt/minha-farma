@@ -9,16 +9,27 @@ import java.time.ZoneId
 
 class ServicoNotificacao(private val context: Context? = null) {
 
-    fun cancelarAlarmeAtual(idDose: Int) {
+    fun cancelarAlarmeAtual(idDose: Int = 0, idLembrete: Int = 0) {
         val ctx = context ?: return
         val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pendingIntent = criarPendingIntent(ctx, idDose, idLembrete = 0)
-        alarmManager.cancel(pendingIntent)
-        pendingIntent.cancel()
+
+        if (idDose > 0) {
+            val piDose = criarPendingIntent(ctx, idDose = idDose, idLembrete = idLembrete)
+            alarmManager.cancel(piDose)
+            piDose.cancel()
+        }
+
+        if (idLembrete > 0) {
+            val piLembrete = criarPendingIntent(ctx, idDose = 0, idLembrete = idLembrete)
+            alarmManager.cancel(piLembrete)
+            piLembrete.cancel()
+        }
     }
 
     fun agendarNovoAlarme(idDose: Int, novaDataHora: LocalDateTime, idLembrete: Int = 0) {
         val ctx = context ?: return
+        if (idDose <= 0 && idLembrete <= 0) return
+
         val alarmManager = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val triggerAtMillis = novaDataHora
             .atZone(ZoneId.systemDefault())

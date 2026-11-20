@@ -14,6 +14,9 @@ interface DoseDao {
     @Query("SELECT COUNT(*) FROM doses WHERE remedioId = :remedioId AND (status = 'PENDENTE' OR status = 'ADIADA')")
     suspend fun contarPendentesPorRemedio(remedioId: Int): Int
 
+    @Query("SELECT * FROM doses WHERE remedioId = :remedioId AND (status = 'PENDENTE' OR status = 'ADIADA') ORDER BY dataHoraPrevista ASC")
+    suspend fun listarPendentesPorRemedio(remedioId: Int): List<Dose>
+
     @Insert
     suspend fun inserir(dose: Dose): Long
 

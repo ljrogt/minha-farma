@@ -61,7 +61,9 @@ class ControleDose(
             qtdAdiamentos = 0
         )
 
-        if (novaDose.registrar()) {
+        val idNovaDose = novaDose.registrarComId()
+        if (idNovaDose > 0) {
+            servicoNotificacao.agendarNovoAlarme(idDose = idNovaDose, novaDataHora = dataPrevista)
             carregarDados()
             mensagemAtual = "Dose de '${remedio.nome}' adicionada à agenda."
         }
@@ -100,14 +102,18 @@ class ControleDose(
 
         if (remedio.frequenciaHoras > 0) {
             val proximaData = LocalDateTime.now().plusHours(remedio.frequenciaHoras.toLong())
-            Dose(
+            val idProximaDose = Dose(
                 remedioId = remedio.id,
                 remedioNomeSnapshot = remedio.nome,
                 descricaoDoseSnapshot = dose.descricaoDoseSnapshot,
                 dataHoraPrevista = proximaData.toString(),
                 status = "PENDENTE",
                 qtdAdiamentos = 0
-            ).registrar()
+            ).registrarComId()
+
+            if (idProximaDose > 0) {
+                servicoNotificacao.agendarNovoAlarme(idDose = idProximaDose, novaDataHora = proximaData)
+            }
         }
 
         carregarDados()

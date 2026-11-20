@@ -110,9 +110,13 @@ class ControleLembrete(
     // + apagarLembrete(idLembrete : int) : boolean (Passos 4, 5 e 6 do SD10)
     suspend fun apagarLembrete(idLembrete: Int): Boolean {
         val lembrete = buscarLembrete(idLembrete) ?: return false
+        val doseVinculada = buscarDosePendenteDoLembrete(lembrete)
 
-        // Passo 5 do SD10: cancelarAlarmeAtual na classe A - SERVIÇO_NOTIFICAÇÃO
-        servicoNotificacao.cancelarAlarmeAtual(idLembrete)
+        // Passo 5 do SD10: cancelarAlarmeAtual usando os IDs reais
+        servicoNotificacao.cancelarAlarmeAtual(
+            idDose = doseVinculada?.id ?: 0,
+            idLembrete = idLembrete
+        )
 
         // Passo 6 do SD10: apagar(id) na Entidade E - LEMBRETE
         val removido = lembrete.apagar(idLembrete)
@@ -148,16 +152,32 @@ class ControleLembrete(
     // + atualizarStatusNotificacao(idLembrete : int, status : boolean) : boolean (Passos 6, 7 e 8 do SD09)
     suspend fun atualizarStatusNotificacao(idLembrete: Int, status: Boolean): Boolean {
         val lembrete = buscarLembrete(idLembrete) ?: return false
+        val doseVinculada = buscarDosePendenteDoLembrete(lembrete)
 
         // Passo 7 do SD09: alterarStatus(status) na Entidade E - LEMBRETE
         val atualizado = lembrete.alterarStatus(status)
         if (atualizado) {
+            servicoNotificacao.cancelarAlarmeAtual(
+                idDose = doseVinculada?.id ?: 0,
+                idLembrete = idLembrete
+            )
+
             if (status) {
                 val horarioAgendado = calcularProximaOcorrencia(lembrete.horario)
-                servicoNotificacao.agendarNovoAlarme(idLembrete, horarioAgendado)
-            } else {
-                servicoNotificacao.cancelarAlarmeAtual(idLembrete)
+                val idDoseAgendar = if (doseVinculada != null) {
+                    doseVinculada.atualizarDataHora(horarioAgendado)
+                    doseVinculada.id
+                } else {
+                    criarDosePendenteParaLembrete(lembrete, horarioAgendado)
+                }
+
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseAgendar,
+                    novaDataHora = horarioAgendado,
+                    idLembrete = idLembrete
+                )
             }
+
             carregarDados()
             // Passo 8 do SD09: mensagem para exibirMensagem(mensagem)
             mensagemAtual = if (status) "Notificação do lembrete ativada." else "Notificação do lembrete pausada."
@@ -197,30 +217,19 @@ class ControleLembrete(
             return false
         }
 
-        val salvo = lembrete.cadastrar(lembrete)
-        return if (salvo) {
-            val remedio = Remedio.gerenciar(lembrete.remedioId)
+        val idLembreteGerado = lembrete.cadastrarComId(lembrete)
+        return if (idLembreteGerado > 0) {
             val proximaDataHora = calcularProximaOcorrencia(lembrete.horario)
 
             if (lembrete.status) {
-                servicoNotificacao.agendarNovoAlarme(lembrete.id, proximaDataHora)
+                val lembreteComId = lembrete.copy(id = idLembreteGerado)
+                val idDoseGerada = criarDosePendenteParaLembrete(lembreteComId, proximaDataHora)
 
-                if (remedio != null) {
-                    val volumeMl = remedio.calcularVolumeLiquidoMl()
-                    val descDose = if (volumeMl != null) {
-                        "${Remedio.formatarDecimal(volumeMl)} ml (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
-                    } else {
-                        "1 unidade (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
-                    }
-                    Dose(
-                        remedioId = remedio.id,
-                        remedioNomeSnapshot = remedio.nome,
-                        descricaoDoseSnapshot = descDose,
-                        dataHoraPrevista = proximaDataHora.toString(),
-                        status = "PENDENTE",
-                        qtdAdiamentos = 0
-                    ).registrar()
-                }
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseGerada,
+                    novaDataHora = proximaDataHora,
+                    idLembrete = idLembreteGerado
+                )
             }
 
             carregarDados()
@@ -242,13 +251,33 @@ class ControleLembrete(
             return false
         }
 
+        val lembreteAnterior = buscarLembrete(lembrete.id)
+        val doseVinculada = lembreteAnterior?.let { buscarDosePendenteDoLembrete(it) }
+
         // Passo 9 do SD08: alterar(lembrete) na Entidade E - LEMBRETE
         val alterado = lembrete.alterar(lembrete)
         return if (alterado) {
-            servicoNotificacao.cancelarAlarmeAtual(lembrete.id)
+            servicoNotificacao.cancelarAlarmeAtual(
+                idDose = doseVinculada?.id ?: 0,
+                idLembrete = lembrete.id
+            )
+
             if (lembrete.status) {
-                servicoNotificacao.agendarNovoAlarme(lembrete.id, calcularProximaOcorrencia(lembrete.horario))
+                val novaDataHora = calcularProximaOcorrencia(lembrete.horario)
+                val idDoseAgendar = if (doseVinculada != null) {
+                    doseVinculada.atualizarDataHora(novaDataHora)
+                    doseVinculada.id
+                } else {
+                    criarDosePendenteParaLembrete(lembrete, novaDataHora)
+                }
+
+                servicoNotificacao.agendarNovoAlarme(
+                    idDose = idDoseAgendar,
+                    novaDataHora = novaDataHora,
+                    idLembrete = lembrete.id
+                )
             }
+
             carregarDados()
             lembreteEmEdicao = null
             exibindoFormulario = false
@@ -286,6 +315,37 @@ class ControleLembrete(
         } catch (e: Exception) {
             LocalDateTime.now().plusHours(1)
         }
+    }
+
+    private suspend fun criarDosePendenteParaLembrete(
+        lembrete: Lembrete,
+        proximaDataHora: LocalDateTime
+    ): Int {
+        val remedio = Remedio.gerenciar(lembrete.remedioId) ?: return 0
+        val volumeMl = remedio.calcularVolumeLiquidoMl()
+        val descDose = if (volumeMl != null) {
+            "${Remedio.formatarDecimal(volumeMl)} ml (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        } else {
+            "1 unidade (${Remedio.formatarDecimal(remedio.dosagem)}mg)"
+        }
+
+        return Dose(
+            remedioId = remedio.id,
+            remedioNomeSnapshot = remedio.nome,
+            descricaoDoseSnapshot = descDose,
+            dataHoraPrevista = proximaDataHora.toString(),
+            status = "PENDENTE",
+            qtdAdiamentos = 0
+        ).registrarComId()
+    }
+
+    private suspend fun buscarDosePendenteDoLembrete(lembrete: Lembrete): Dose? {
+        val pendentes = FarmaciaDatabase.instance()
+            .doseDao()
+            .listarPendentesPorRemedio(lembrete.remedioId)
+
+        return pendentes.firstOrNull { it.horaPrevistaInput() == lembrete.horario }
+            ?: pendentes.firstOrNull()
     }
 
     fun cancelarFormulario() {

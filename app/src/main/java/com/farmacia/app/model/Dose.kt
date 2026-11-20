@@ -31,8 +31,13 @@ data class Dose(
     var status: String = "PENDENTE", // PENDENTE, ADIADA, TOMADA
     var qtdAdiamentos: Int = 0
 ) {
+    // Retorna o ID da dose inserida no Room
+    suspend fun registrarComId(): Int {
+        return FarmaciaDatabase.instance().doseDao().inserir(this).toInt()
+    }
+
     suspend fun registrar(): Boolean {
-        return FarmaciaDatabase.instance().doseDao().inserir(this) > 0
+        return registrarComId() > 0
     }
 
     suspend fun alterar(): Boolean {
