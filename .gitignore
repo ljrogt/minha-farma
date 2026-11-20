@@ -1,13 +1,40 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/app/build
-captures
-.externalNativeBuild
-.cxx
+# Caches e arquivos de compilação do Gradle
 .gradle/
-<<<<<<< HEAD
+build/
 app/build/
+
+# Cache de sessões do compilador Kotlin
+.kotlin/
+
+# Configurações locais da máquina (caminho do Android SDK)
+local.properties
+
+# Arquivos e configurações de IDE (Android Studio / IntelliJ / VS Code)
+*.iml
+.idea/
+.vscode/
+
+# Binários e pacotes gerados
+*.apk
+*.aar
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Logs e relatórios
+*.log
+captures/
+
+# Compilação nativa C/C++
+.externalNativeBuild
+.cxx/
+
+# Arquivos temporários de sistemas operacionais
+.DS_Store
+Thumbs.db
+
+# Ambientes virtuais Python (caso utilizados)
+venv/
+.venv/
+
