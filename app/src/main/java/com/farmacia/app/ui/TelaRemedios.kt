@@ -16,11 +16,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.farmacia.app.control.ControleRemedio
 import com.farmacia.app.model.Remedio
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -405,22 +407,57 @@ private fun ListaRemedios(
                         Text("Validade: ${remedio.validadeFormatada()} (alerta ${remedio.diasAlertaValidade}d antes)")
 
                         if (alertaEstoqueZero || alertaEstoqueBaixo || alertaValidade) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Warning,
-                                    contentDescription = "Alerta",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                                val aviso = buildList {
-                                    if (alertaEstoqueZero) add("Estoque zerado")
-                                    else if (alertaEstoqueBaixo) add("Estoque baixo (recomprar)")
-                                    if (alertaValidade) add("Validade próxima")
-                                }.joinToString(" • ")
-                                Text(aviso, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium)
+                            // P05: separar cores — vermelho para estoque e vencido, âmbar para validade preventiva
+                            val dataVal = Remedio.parseDataValidade(remedio.validade)
+                            val vencido = dataVal != null && dataVal.isBefore(LocalDate.now())
+
+                            val alertasEstoque = buildList {
+                                if (alertaEstoqueZero) add("Estoque zerado")
+                                else if (alertaEstoqueBaixo) add("Estoque baixo (recomprar)")
+                            }
+                            val alertaValidadeTexto = when {
+                                vencido -> "Medicamento vencido"
+                                alertaValidade -> "Validade próxima"
+                                else -> null
+                            }
+
+                            if (alertasEstoque.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = "Alerta",
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        alertasEstoque.joinToString(" • "),
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+
+                            if (alertaValidadeTexto != null) {
+                                val corAlerta = if (vencido) MaterialTheme.colorScheme.error else Color(0xFFB45309)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = "Alerta de validade",
+                                        tint = corAlerta
+                                    )
+                                    Text(
+                                        alertaValidadeTexto,
+                                        color = corAlerta,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
                     }

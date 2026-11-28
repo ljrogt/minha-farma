@@ -26,7 +26,7 @@ import com.farmacia.app.model.Remedio
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FronteiraLembretes(controle: ControleLembrete) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -232,6 +232,47 @@ fun FronteiraLembretes(controle: ControleLembrete) {
                         }
                     }
 
+                    // P03: barra de ação contextual para exclusão em lote
+                    if (selecionadosParaExclusao.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            tonalElevation = 2.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "${selecionadosParaExclusao.size} selecionado(s)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Button(
+                                    onClick = {
+                                        val ids = selecionadosParaExclusao.toList()
+                                        scope.launch { controle.prepararDelecaoEmLote(ids) }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Excluir em lote")
+                                }
+                            }
+                        }
+                    }
+
                     // + exibirListaLembretes() : void (Passo 4 do SD09)
                     ExibirListaLembretes(
                         lembretes = controle.listaLembretes,
@@ -261,6 +302,7 @@ fun FronteiraLembretes(controle: ControleLembrete) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExibirFormularioLembrete(
     remedios: List<Remedio>,
@@ -372,9 +414,10 @@ private fun ExibirFormularioLembrete(
         }
 
         Text("2. Tipo de Agendamento", fontWeight = FontWeight.Bold)
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             tiposAgendamento.forEach { opcao ->
                 FilterChip(
@@ -452,7 +495,7 @@ private fun ExibirFormularioLembrete(
             },
             modifier = Modifier.fillMaxWidth().height(50.dp)
         ) {
-            Text(if (lembreteParaEditar != null) "Confirmar Alteração" else "Cadastrar Lembrete")
+            Text(if (lembreteParaEditar != null) "Salvar Alterações" else "Cadastrar Lembrete")
         }
     }
 }
@@ -514,6 +557,15 @@ private fun ExibirListaLembretes(
                                     )
                                 }
                             }
+                            // P04: ícones no canto superior direito do card
+                            Row {
+                                IconButton(onClick = { onSolicitarAlteracao(lembrete.id) }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Alterar Lembrete")
+                                }
+                                IconButton(onClick = { onIrParaDelecao(lembrete.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Apagar Lembrete")
+                                }
+                            }
                             Switch(
                                 checked = lembrete.status,
                                 onCheckedChange = { onAlternarStatusNotificacao(lembrete.id, it) }
@@ -522,18 +574,6 @@ private fun ExibirListaLembretes(
 
                         Text("Duração: ${lembrete.periodoFormatado()}")
                         Text("Aviso: ${lembrete.mensagem}", style = MaterialTheme.typography.bodySmall)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            IconButton(onClick = { onSolicitarAlteracao(lembrete.id) }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Alterar Lembrete")
-                            }
-                            IconButton(onClick = { onIrParaDelecao(lembrete.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Apagar Lembrete")
-                            }
-                        }
                     }
                 }
             }

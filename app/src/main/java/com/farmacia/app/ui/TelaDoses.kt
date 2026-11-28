@@ -11,8 +11,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -167,11 +166,22 @@ fun FronteiraDoses(
             TopAppBar(
                 title = { Text("Controle de Doses") },
                 actions = {
-                    IconButton(onClick = onTestarNotificacao) {
-                        Icon(Icons.Default.Notifications, contentDescription = "Testar Notificação (UC11)")
-                    }
-                    IconButton(onClick = { scope.launch { controle.carregarDados() } }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = "Alarmes ativos",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Alarmes ativos",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             )
@@ -186,6 +196,9 @@ fun FronteiraDoses(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(modifier = Modifier.padding(padding).fillMaxSize()) {
+            // P01: filtrar histórico para exibir apenas doses processadas
+            val dosesHistorico = controle.historicoDoses.filter { it.status != "PENDENTE" }
+
             TabRow(selectedTabIndex = subAbaSelecionada) {
                 Tab(
                     selected = subAbaSelecionada == 0,
@@ -195,7 +208,7 @@ fun FronteiraDoses(
                 Tab(
                     selected = subAbaSelecionada == 1,
                     onClick = { subAbaSelecionada = 1 },
-                    text = { Text("Histórico (${controle.historicoDoses.size})") }
+                    text = { Text("Histórico (${dosesHistorico.size})") }
                 )
             }
 
@@ -209,7 +222,7 @@ fun FronteiraDoses(
                 )
             } else {
                 ListaHistoricoDoses(
-                    doses = controle.historicoDoses,
+                    doses = dosesHistorico,
                     onEditar = { dose -> doseParaEditar = dose },
                     onExcluir = { dose -> doseParaExcluir = dose }
                 )
@@ -473,7 +486,11 @@ private fun ListaHistoricoDoses(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(dose.remedioNomeSnapshot, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = dose.status,
+                                    text = when (dose.status) {
+                                        "TOMADA" -> "TOMADA em ${dose.dataHoraTomadaFormatada() ?: "—"}"
+                                        "ADIADA" -> "ADIADA (${dose.qtdAdiamentos}/3)"
+                                        else -> dose.status
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = when (dose.status) {
