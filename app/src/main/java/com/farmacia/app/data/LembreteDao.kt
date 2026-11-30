@@ -14,6 +14,9 @@ interface LembreteDao {
     @Query("SELECT * FROM lembretes WHERE remedioId = :idRemedio ORDER BY horario ASC")
     suspend fun listarPorRemedio(idRemedio: Int): List<Lembrete>
 
+    @Query("SELECT * FROM lembretes WHERE status = 1 ORDER BY horario ASC")
+    suspend fun listarAtivos(): List<Lembrete>
+
     @Insert
     suspend fun inserir(lembrete: Lembrete): Long
 
