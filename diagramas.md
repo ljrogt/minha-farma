@@ -7,7 +7,7 @@
 
 ## Sumário
 
-1. [Visão Geral e Decisões de Arquitetura (ADRs Consolidadas)](#1-visão-geral-e-decisões-de-arquitetura-adrs-consolidadas)
+1. [Visão Geral e Decisões de Arquitetura (ADRs e Decisões Técnicas)](#1-visão-geral-e-decisões-de-arquitetura-adrs-e-decisões-técnicas)
 2. [Tabela De-Para: Transição da Versão 1.0 (Legada) para a Versão 2.2 (Alinhada ao Código)](#2-tabela-de-para-transição-da-versão-10-legada-para-a-versão-22-alinhada-ao-código)
 3. [Transcrição dos Diagramas UML para Mermaid](#3-transcrição-dos-diagramas-uml-para-mermaid)
    - 3.1 [Diagrama de Casos de Uso (UC)](#31-diagrama-de-casos-de-uso)
@@ -30,24 +30,36 @@
      - [SD09 - Gerenciar Lembrete](#sd09---gerenciar-lembrete)
      - [SD10 - Apagar Lembrete](#sd10---apagar-lembrete)
      - [SD11 - Receber Mensagem/Notificação](#sd11---receber-mensagemnotificação)
-   - 3.5 [Diagramas de Classes de Projeto / BCE por Caso de Uso (VCP01 a VCP11)](#35-diagramas-de-classes-de-projeto--bce-vcp01-a-vcp11)
+   - 3.5 [Diagramas de Classes de Projeto / BCE (VCP01 a VCP11)](#35-diagramas-de-classes-de-projeto--bce-vcp01-a-vcp11)
 4. [Especificação do Modelo Relacional (SQLite / Room v4)](#4-especificação-do-modelo-relacional-sqlite--room-v4)
 5. [Regras de Negócio Consolidadas (`RN01` a `RN09`)](#5-regras-de-negócio-consolidadas-rn01-a-rn09)
 
 ---
 
-# 1. Visão Geral e Decisões de Arquitetura (ADRs Consolidadas)
+# 1. Visão Geral e Decisões de Arquitetura (ADRs e Decisões Técnicas)
 
-Este documento consolida a arquitetura técnica do aplicativo Android **Minha Farma**, alinhada diretamente à implementação atual em Kotlin/Jetpack Compose/Room:
+Este documento consolida a arquitetura técnica do aplicativo Android **Minha Farma**, alinhada diretamente à implementação atual em Kotlin/Jetpack Compose/Room e à documentação da Wiki do projeto.
 
-* **ADR-01 (BCE + DAOs com Entidades Active Record):** Separação de responsabilidades entre Fronteiras (`ui/`), Controladores (`control/`), Entidades (`model/`), Interfaces de Acesso a Dados (`data/` / Room `@Dao`) e Serviços (`service/`). As entidades (`Remedio`, `Lembrete`, `Dose`) são `@Entity` do Room e mantêm métodos de persistência (*Active Record*) que delegam para `FarmaciaDatabase.instance()` / `FarmaciaDatabase.dao()`, enquanto os controladores também consultam os DAOs diretamente quando necessário.
-* **ADR-02 (Integridade Referencial e Preservação de Histórico — Opção B):** Ao excluir um medicamento (`ControleRemedio.executarDelecao`), `remedio.deletar()` aciona o `ON DELETE CASCADE` do Room para remover os lembretes vinculados e `ON DELETE SET_NULL` em `doses.remedioId`, preservando os registros de doses com `remedioNomeSnapshot` e `descricaoDoseSnapshot`.
-* **ADR-03 (Vínculo de Doses ao Remédio):** A entidade `Dose` possui chave estrangeira opcional `remedioId: Int?` (`ON DELETE SET_NULL`), sem chave estrangeira `lembreteId`. O `ControleLembrete` localiza a dose pendente correspondente por `remedioId` e `horario` (`buscarDosePendenteDoLembrete`).
-* **ADR-04 (Tipagem Persistida no Room e Fracionamento):** O banco Room (`farmacia_local.db`, versão 4) não utiliza `TypeConverter` customizado: `Remedio.validade` é persistido como `Int` (`AAAAMMDD`), `Lembrete.horario` como `String` (`"HH:mm"`), e `Lembrete.dataInicio`, `Lembrete.dataFim`, `Dose.dataHoraPrevista` e `Dose.dataHoraTomada` como `String` (ISO-8601). Dosagens e estoques usam `Double`. Para sólidos (`ehLiquido == false`), o consumo por dose é `1.0` unidade; para líquidos (`ehLiquido == true`), o consumo em `ml` é calculado via `calcularVolumeLiquidoMl()` (`dosagem / concentracaoMgMl`).
-* **ADR-05 (Estados da Dose em String):** A entidade `Dose` representa seu ciclo de vida por meio do campo `status: String` com os valores `"PENDENTE"`, `"ADIADA"` e `"TOMADA"`.
-* **ADR-06 (Diferenciação de Alarmes por `requestCode`):** O `ServicoNotificacao` agenda e cancela alarmes no `AlarmManager` via `agendarNovoAlarme(idDose, novaDataHora, idLembrete)` e `cancelarAlarmeAtual(idDose, idLembrete)`, diferenciando o `PendingIntent` pelo `requestCode` (`idDose` quando `idDose > 0`, ou `100000 + idLembrete` caso contrário).
-* **ADR-07 (Agendamento Unitário da Próxima Dose):** Ao cadastrar, alterar ou reativar um lembrete ativo, o `ControleLembrete` cria uma dose pendente para a próxima ocorrência (`criarDosePendenteParaLembrete`) e agenda o alarme. Ao confirmar a tomada de uma dose (`ControleDose.processarTomadaDose`), se `remedio.frequenciaHoras > 0`, uma nova dose `"PENDENTE"` é criada para `now + frequenciaHoras` e seu alarme é agendado. A verificação diária de alertas (`verificarAlertasDiarios`) ocorre na abertura do app (`TelaPrincipal`) ou quando um alarme dispara sem dose/lembrete específico (`NotificacaoReceiver`).
-* **ADR-08 (Condições Dinâmicas e Ortogonais de Estoque e Validade):** `Estoque Baixo` (`usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin`), `Estoque Zerado` (`qtdEstoque <= 0.0`) e `Validade Próxima` (`diasRestantes <= diasAlertaValidade`) são avaliados dinamicamente de forma independente na entidade `Remedio`.
+### 1.1 Decisões Arquiteturais Macro (alinhadas à Wiki — `ADR-01` a `ADR-05`)
+
+* **ADR-01 (B1 — Padrão Arquitetural BCE):** Separação em *Boundary* (`ui/` e `service/AvisoNotificacao.kt`), *Control* (`control/`) e *Entity* (`model/`) para manter rastreabilidade direta com os diagramas UML e isolar regras de negócio da UI Compose.
+* **ADR-02 (B2 — Persistência Local Offline com Room/SQLite):** Uso da **Room Persistence Library** sobre SQLite (`farmacia_local.db`, versão 4) para operação 100% offline, integridade referencial nativa (`CASCADE` / `SET_NULL`) e consultas tipadas em tempo de compilação.
+* **ADR-03 (B4 — Ausência de Autenticação Remota):** Aplicativo voltado ao uso doméstico individual/cuidador no próprio dispositivo, sem tela de login ou servidor em nuvem, priorizando agilidade e privacidade local.
+* **ADR-04 (B6 — Interface Declarativa com Jetpack Compose Material 3):** UI reativa ao estado dos controladores BCE com `NavigationBar` inferior (Doses, Remédios, Lembretes) e ocultação automática durante formulários, sem layouts XML.
+* **ADR-05 (C1/C2 — Agendamento Offline e Desacoplamento de Notificações):** Uso de `AlarmManager.setAndAllowWhileIdle()` com `NotificacaoReceiver` (`BroadcastReceiver`) e `PendingIntent` para disparar alertas sem internet e permitir ações rápidas (**Tomar** / **Adiar 15m**) diretamente na notificação.
+
+### 1.2 Decisões Técnicas de Implementação e Modelagem (`DT-01` a `DT-08`)
+
+As decisões abaixo detalham escolhas específicas de modelagem e código que refinam as `ADR-01` a `ADR-05`:
+
+* **DT-01 (BCE + DAOs com Entidades Active Record — refina `ADR-01` e `ADR-02`):** Separação de responsabilidades entre Fronteiras (`ui/`), Controladores (`control/`), Entidades (`model/`), Interfaces de Acesso a Dados (`data/` / Room `@Dao`) e Serviços (`service/`). As entidades (`Remedio`, `Lembrete`, `Dose`) são `@Entity` do Room e mantêm métodos de persistência (*Active Record*) que delegam para `FarmaciaDatabase.instance()` / `FarmaciaDatabase.dao()`, enquanto os controladores também consultam os DAOs diretamente quando necessário.
+* **DT-02 (Integridade Referencial e Preservação de Histórico — Opção B — refina `ADR-02`):** Ao excluir um medicamento (`ControleRemedio.executarDelecao`), `remedio.deletar()` aciona o `ON DELETE CASCADE` do Room para remover os lembretes vinculados e `ON DELETE SET_NULL` em `doses.remedioId`, preservando os registros de doses com `remedioNomeSnapshot` e `descricaoDoseSnapshot`.
+* **DT-03 (Vínculo de Doses ao Remédio — refina `ADR-02`):** A entidade `Dose` possui chave estrangeira opcional `remedioId: Int?` (`ON DELETE SET_NULL`), sem chave estrangeira `lembreteId`. O `ControleLembrete` localiza a dose pendente correspondente por `remedioId` e `horario` (`buscarDosePendenteDoLembrete`).
+* **DT-04 (Tipagem Persistida no Room e Fracionamento — refina `ADR-02`):** O banco Room (`farmacia_local.db`, versão 4) não utiliza `TypeConverter` customizado: `Remedio.validade` é persistido como `Int` (`AAAAMMDD`), `Lembrete.horario` como `String` (`"HH:mm"`), e `Lembrete.dataInicio`, `Lembrete.dataFim`, `Dose.dataHoraPrevista` e `Dose.dataHoraTomada` como `String` (ISO-8601). Dosagens e estoques usam `Double`. Para sólidos (`ehLiquido == false`), o consumo por dose é `1.0` unidade; para líquidos (`ehLiquido == true`), o consumo em `ml` é calculado via `calcularVolumeLiquidoMl()` (`dosagem / concentracaoMgMl`).
+* **DT-05 (Estados da Dose em String — refina `ADR-02`):** A entidade `Dose` representa seu ciclo de vida por meio do campo `status: String` com os valores `"PENDENTE"`, `"ADIADA"` e `"TOMADA"`.
+* **DT-06 (Diferenciação de Alarmes por `requestCode` — refina `ADR-05`):** O `ServicoNotificacao` agenda e cancela alarmes no `AlarmManager` via `agendarNovoAlarme(idDose, novaDataHora, idLembrete)` e `cancelarAlarmeAtual(idDose, idLembrete)`, diferenciando o `PendingIntent` pelo `requestCode` (`idDose` quando `idDose > 0`, ou `100000 + idLembrete` caso contrário).
+* **DT-07 (Agendamento Unitário da Próxima Dose — refina `ADR-05`):** Ao cadastrar, alterar ou reativar um lembrete ativo, o `ControleLembrete` cria uma dose pendente para a próxima ocorrência (`criarDosePendenteParaLembrete`) e agenda o alarme. Ao confirmar a tomada de uma dose (`ControleDose.processarTomadaDose`), se `remedio.frequenciaHoras > 0`, uma nova dose `"PENDENTE"` é criada para `now + frequenciaHoras` e seu alarme é agendado. A verificação diária de alertas (`verificarAlertasDiarios`) ocorre na abertura do app (`TelaPrincipal`) ou quando um alarme dispara sem dose/lembrete específico (`NotificacaoReceiver`).
+* **DT-08 (Condições Dinâmicas e Ortogonais de Estoque e Validade — refina `ADR-01`):** `Estoque Baixo` (`usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin`), `Estoque Zerado` (`qtdEstoque <= 0.0`) e `Validade Próxima` (`diasRestantes <= diasAlertaValidade`) são avaliados dinamicamente de forma independente na entidade `Remedio`.
 
 ---
 
@@ -56,12 +68,12 @@ Este documento consolida a arquitetura técnica do aplicativo Android **Minha Fa
 | Elemento / Diagrama | Versão 1.0 (Diagramas Originais) | Versão 2.2 (Alinhada ao Código Atual) | Motivo / Estado no Código |
 | :--- | :--- | :--- | :--- |
 | **`UC` (Setas `<<extend>>`)** | Apontavam de `Gerenciar` para `Cadastrar`, `Alterar`, `Deletar` | Apontam das extensões (`Cadastrar`, etc.) para o caso de uso base (`Gerenciar`) | Adequação à norma ISO/IEC 19505 (UML 2.5) |
-| **`UC` (Nomes de Casos de Uso)** | Plural: `UC07 - CADASTRAR LEMBRETES`, etc. | Singular: `UC07 - CADASTRAR LEMBRETE`, etc.; `UC11` padronizado | Padronização entre todos os diagramas e sumário |
+| **`UC` (Nomes de Casos de Uso)** | Plural: `UC07 - CADASTRAR LEMBRETES`, etc. | Singular: `UC07 - CADASTRAR LEMBRETE`, etc.; `UC11` padronizado | Padronização entre todos os diagramas e sumário (equivalentes aos `UC07`/`UC08`/`UC10` da Wiki) |
 | **`E - DOSE` (Atributos e FKs)** | `status: String`, sem FKs explícitas | `status: String` (`"PENDENTE"`, `"ADIADA"`, `"TOMADA"`), `remedioId: Int?` (`SET_NULL`) | Implementado em `Dose.kt` |
 | **`E - REMÉDIO` e `E - LEMBRETE`** | Tipos primitivos (`int`, `time`, `DateTime` String) | `Remedio.validade: Int` (`AAAAMMDD`), `Double` para dosagem/estoque; `Lembrete` com `String` para datas/horário e `qtdDias: Int` obrigatório | Implementado em `Remedio.kt` e `Lembrete.kt` sem `TypeConverter` |
 | **Entidades (Persistência)** | Métodos `cadastrar()`, `deletar()` embutidos (*Active Record*) | Entidades `@Entity` Room com métodos *Active Record* delegando para `FarmaciaDatabase` + DAOs para consultas | Implementado em `model/` e `data/` |
 | **Alarmes e Notificações** | Sem diferenciação de `PendingIntent` | `ServicoNotificacao` diferencia `requestCode` (`idDose` vs `100000 + idLembrete`); `NotificacaoReceiver` recebe disparos e ações rápidas | Implementado em `service/` |
-| **`DE - DOSE` e `DE - REMÉDIO`** | Sem adiamento consecutivo no `DE - DOSE`; estados bloqueantes no `DE - REMÉDIO` | Autotransição `Adiada -> Adiada` (`< 3`) e regiões ortogonais em `DE - REMÉDIO` | Fidelidade às regras `RN05`, `RN06` e `ADR-08` |
+| **`DE - DOSE` e `DE - REMÉDIO`** | Sem adiamento consecutivo no `DE - DOSE`; estados bloqueantes no `DE - REMÉDIO` | Autotransição `Adiada -> Adiada` (`< 3`) e regiões ortogonais em `DE - REMÉDIO` | Fidelidade às regras `RN05`, `RN06` e `DT-08` |
 
 ---
 
@@ -338,16 +350,18 @@ Controla o estado ativo ou pausado do lembrete, refletindo o comportamento real 
 
 ```mermaid
 stateDiagram-v2
+    state "Excluído" as Excluido
+
     [*] --> Ativo: cadastrarLembrete() [status == true] / cria dose pendente e agenda alarme
     [*] --> Pausado: cadastrarLembrete() [status == false]
 
     Ativo --> Pausado: atualizarStatusNotificacao(false) / cancela alarme atual
     Pausado --> Ativo: atualizarStatusNotificacao(true) / atualiza ou cria dose pendente e agenda alarme
 
-    Ativo --> Excluído: apagarLembrete() / cancela alarme e remove lembrete
-    Pausado --> Excluído: apagarLembrete() / remove lembrete
+    Ativo --> Excluido: apagarLembrete() / cancela alarme e remove lembrete
+    Pausado --> Excluido: apagarLembrete() / remove lembrete
 
-    Excluído --> [*]: Lembrete removido (doses preservadas)
+    Excluido --> [*]: Lembrete removido (doses preservadas)
 ```
 
 ---
@@ -400,21 +414,26 @@ sequenceDiagram
     F->>C: cadastrarRemedio(remedio)
     activate C
     C->>C: obterErroValidacao(remedio)
-    C->>DAO: contarPorNome(remedio.nome, 0)
-    activate DAO
-    DAO-->>C: duplicados: Int
-    deactivate DAO
 
-    alt [dados válidos && duplicados == 0]
-        C->>E: cadastrar()
-        activate E
-        E->>DAO: inserir(remedio)
-        DAO-->>E: id: Long
-        E-->>C: true
-        deactivate E
-        C->>C: notificarSucesso(...) e carregarRemedios()
-        C-->>F: mensagemAtual = "Remédio '...' cadastrado com sucesso!"
-    else [inválido ou duplicado]
+    alt [dados válidos (erro == null)]
+        C->>DAO: contarPorNome(remedio.nome, 0)
+        activate DAO
+        DAO-->>C: duplicados: Int
+        deactivate DAO
+
+        alt [duplicados == 0]
+            C->>E: cadastrar()
+            activate E
+            E->>DAO: inserir(remedio)
+            DAO-->>E: id: Long
+            E-->>C: true
+            deactivate E
+            C->>C: notificarSucesso(...) e carregarRemedios()
+            C-->>F: mensagemAtual = "Remédio '...' cadastrado com sucesso!"
+        else [nome duplicado]
+            C-->>F: mensagemAtual = "Já existe um remédio cadastrado..."
+        end
+    else [dados inválidos]
         C-->>F: mensagemAtual = erro
     end
     deactivate C
@@ -451,17 +470,22 @@ sequenceDiagram
     F->>C: alterarRemedio(remedioModificado)
     activate C
     C->>C: obterErroValidacao(remedioModificado)
-    C->>DAO: contarPorNome(remedioModificado.nome, remedioModificado.id)
-    DAO-->>C: duplicados: Int
 
-    alt [dados válidos && duplicados == 0]
-        C->>E: alterar()
-        E->>DAO: atualizar(remedioModificado)
-        DAO-->>E: linhas: Int
-        E-->>C: true
-        C->>C: notificarSucesso(...) e carregarRemedios()
-        C-->>F: mensagemAtual = "Remédio '...' atualizado com sucesso!"
-    else [inválido ou nome duplicado]
+    alt [dados válidos (erro == null)]
+        C->>DAO: contarPorNome(remedioModificado.nome, remedioModificado.id)
+        DAO-->>C: duplicados: Int
+
+        alt [duplicados == 0]
+            C->>E: alterar()
+            E->>DAO: atualizar(remedioModificado)
+            DAO-->>E: linhas: Int
+            E-->>C: true
+            C->>C: notificarSucesso(...) e carregarRemedios()
+            C-->>F: mensagemAtual = "Remédio '...' atualizado com sucesso!"
+        else [nome duplicado]
+            C-->>F: mensagemAtual = "Já existe outro remédio cadastrado..."
+        end
+    else [dados inválidos]
         C-->>F: mensagemAtual = erro
     end
     deactivate C
@@ -547,8 +571,9 @@ sequenceDiagram
         C->>C: calcularNovoHorario(dataOriginal, minutos)
         C->>A: cancelarAlarmeAtual(idDose)
         C->>A: agendarNovoAlarme(idDose, novaDataHora)
+        Note over C: dose.qtdAdiamentos += 1
         C->>E_D: atualizarDataHora(novaDataHora)
-        C->>E_D: alterarStatus("ADIADA") (qtdAdiamentos + 1)
+        C->>E_D: alterarStatus("ADIADA")
         C->>C: carregarDados()
         C-->>F: mensagemAtual = "Dose adiada em X min (Y/3 adiamentos)."
     end
@@ -642,7 +667,8 @@ sequenceDiagram
         E_L-->>C: idLembreteGerado: Int
 
         opt [lembrete.status == true]
-            C->>E_D: criarDosePendenteParaLembrete(...) -> registrarComId()
+            C->>C: criarDosePendenteParaLembrete(lembreteComId, proximaDataHora)
+            C->>E_D: registrarComId()
             E_D-->>C: idDoseGerada: Int
             C->>A: agendarNovoAlarme(idDoseGerada, proximaDataHora, idLembreteGerado)
         end
@@ -689,7 +715,12 @@ sequenceDiagram
         C->>A: cancelarAlarmeAtual(doseVinculada?.id ?: 0, lembrete.id)
 
         opt [lembreteAtualizado.status == true]
-            C->>E_D: atualizarDataHora(novaDataHora) ou criarDosePendenteParaLembrete(...)
+            alt [doseVinculada != null]
+                C->>E_D: atualizarDataHora(novaDataHora)
+            else [doseVinculada == null]
+                C->>C: criarDosePendenteParaLembrete(lembreteAtualizado, novaDataHora)
+                C->>E_D: registrarComId()
+            end
             C->>A: agendarNovoAlarme(idDoseAgendar, novaDataHora, lembrete.id)
         end
 
@@ -734,7 +765,12 @@ sequenceDiagram
         C->>A: cancelarAlarmeAtual(doseVinculada?.id ?: 0, idLembrete)
 
         opt [novoStatus == true]
-            C->>E_D: atualizarDataHora(...) ou criarDosePendenteParaLembrete(...)
+            alt [doseVinculada != null]
+                C->>E_D: atualizarDataHora(horarioAgendado)
+            else [doseVinculada == null]
+                C->>C: criarDosePendenteParaLembrete(lembrete, horarioAgendado)
+                C->>E_D: registrarComId()
+            end
             C->>A: agendarNovoAlarme(idDoseAgendar, horarioAgendado, idLembrete)
         end
 
@@ -771,7 +807,7 @@ sequenceDiagram
         C->>A: cancelarAlarmeAtual(doseVinculada?.id ?: 0, idLembrete)
         C->>E_L: apagar(idLembrete)
         C->>C: carregarDados()
-        C-->>F: mensagemAtual = "Lembrete removido com sucesso."
+        C-->>F: mensagemAtual = "Lembrete removido..." (ou "X lembretes removidos com sucesso.")
         deactivate C
     else [Usuário escolhe "Não"]
         U->>F: cancelarExclusao()
@@ -807,11 +843,16 @@ sequenceDiagram
     else [Abertura do App (TelaPrincipal)]
         C->>C: verificarAlertasDiarios(dispararNoSistema = false)
         activate C
-        C->>D_DAO: listarTodas() (filtra pendentes/adiadas vencidas)
         C->>R_DAO: listarTodos()
+        C->>D_DAO: listarTodas() (filtra pendentes/adiadas)
+        loop Para cada dose pendente/adiada
+            opt [!prevista.isAfter(agora.plusMinutes(5))]
+                C->>C: adiciona alerta de dose em avisosInternos
+            end
+        end
         loop Para cada remédio
             opt [remedio.estoqueBaixo() || remedio.validadeProxima(agora)]
-                C->>C: adiciona em avisosInternos
+                C->>C: adiciona alerta em avisosInternos
             end
         end
         deactivate C
@@ -1261,8 +1302,13 @@ classDiagram
         <<interface>>
         +listarTodas() List~Dose~
     }
+    class `Lembrete` {
+        <<entity>>
+        +consultar(idLembrete: Int)$ Lembrete?
+    }
     class `Remedio` {
         <<entity>>
+        +gerenciar(id: Int)$ Remedio?
         +estoqueBaixo() Boolean
         +validadeProxima(dataAtual: LocalDateTime) Boolean
     }
@@ -1273,6 +1319,8 @@ classDiagram
     `AvisoNotificacao` -- `ControleNotificacao`
     `ControleNotificacao` --> `RemedioDao`
     `ControleNotificacao` --> `DoseDao`
+    `ControleNotificacao` --> `Lembrete`
+    `ControleNotificacao` --> `Remedio`
     `RemedioDao` ..> `Remedio`
 ```
 
@@ -1335,8 +1383,10 @@ O banco de dados SQLite local (`farmacia_local.db`, versão 4) é estruturado co
 
 # 5. Regras de Negócio Consolidadas (`RN01` a `RN09`)
 
+> *Nota:* As regras `RN01` a `RN07` correspondem às regras documentadas na Wiki do projeto; `RN08` e `RN09` complementam a especificação para explicitar comportamentos implementados no código (`ControleRemedio`, `ControleLembrete`, `ControleDose`).
+
 * **RN01 — Bloqueio de Validade Ultrapassada:** O sistema valida a data de validade (`Int` no formato `AAAAMMDD`) contra `LocalDate.now()` e rejeita o cadastro ou edição de medicamentos com validade vencida.
-* **RN02 — Preenchimento Obrigatório:** Campos de nome, lote, dosagem, frequência, estoque, estoque mínimo e validade são indispensáveis. Quando `ehLiquido == true`, `concentracaoMgMl` deve ser obrigatoriamente maior que zero.
+* **RN02 — Preenchimento Obrigatório:** Campos de nome, lote, dosagem, frequência, estoque, estoque mínimo, dias de antecedência para alerta de validade (`diasAlertaValidade > 0`) e validade são indispensáveis. Quando `ehLiquido == true`, `concentracaoMgMl` deve ser obrigatoriamente maior que zero.
 * **RN03 — Unicidade de Medicamento:** Tanto no cadastro (`SD01`) quanto na alteração (`SD02`), o sistema consulta `RemedioDao.contarPorNome(nome, idIgnorar)` impedindo medicamentos homônimos em duplicidade.
 * **RN04 — Bloqueio de Baixa com Estoque Insuficiente:** Ao confirmar a ingestão da dose (`UC03`), o consumo é calculado como `1.0` unidade para sólidos ou `calcularVolumeLiquidoMl()` para líquidos. Se o estoque estiver zerado ou `qtdEstoque < quantidadeAbater`, a tomada é interrompida e o sistema exibe diálogo solicitando a reposição do estoque.
 * **RN05 — Alerta de Recompra Restrito a Uso Contínuo:** O aviso de estoque baixo (`usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin`) aplica-se exclusivamente aos remédios marcados como `usoContinuo == true`. Caso o usuário desmarque `usoContinuo`, o alerta de estoque baixo é encerrado imediatamente.
