@@ -46,7 +46,7 @@ Este documento consolida a arquitetura técnica do aplicativo Android **Minha Fa
 * **ADR-02 (B2 — Persistência Local Offline com Room/SQLite):** Uso da **Room Persistence Library** sobre SQLite (`farmacia_local.db`, versão 4) para operação 100% offline, integridade referencial nativa (`CASCADE` / `SET_NULL`) e consultas tipadas em tempo de compilação.
 * **ADR-03 (B4 — Ausência de Autenticação Remota):** Aplicativo voltado ao uso doméstico individual/cuidador no próprio dispositivo, sem tela de login ou servidor em nuvem, priorizando agilidade e privacidade local.
 * **ADR-04 (B6 — Interface Declarativa com Jetpack Compose Material 3):** UI reativa ao estado dos controladores BCE com `NavigationBar` inferior (Doses, Remédios, Lembretes) e ocultação automática durante formulários, sem layouts XML.
-* **ADR-05 (C1/C2 — Agendamento Offline e Desacoplamento de Notificações):** Uso de `AlarmManager.setAndAllowWhileIdle()` com `NotificacaoReceiver` (`BroadcastReceiver`) e `PendingIntent` para disparar alertas sem internet e permitir ações rápidas (**Tomar** / **Adiar 15m**) diretamente na notificação.
+* **ADR-05 (C1/C2 — Agendamento Offline e Desacoplamento de Notificações):** Uso de `AlarmManager.setAndAllowWhileIdle()` com `NotificacaoReceiver` (`BroadcastReceiver`) e `PendingIntent` para disparar alertas sem internet e permitir ações rápidas (**Tomar** / **Adiar 15m**) diretamente na notificação, além de `ReceptorInicializacao` (`BOOT_COMPLETED`) para restaurar os alarmes após reinicialização do dispositivo.
 
 ### 1.2 Decisões Técnicas de Implementação e Modelagem (`DT-01` a `DT-08`)
 
@@ -58,7 +58,7 @@ As decisões abaixo detalham escolhas específicas de modelagem e código que re
 * **DT-04 (Tipagem Persistida no Room e Fracionamento — refina `ADR-02`):** O banco Room (`farmacia_local.db`, versão 4) não utiliza `TypeConverter` customizado: `Remedio.validade` é persistido como `Int` (`AAAAMMDD`), `Lembrete.horario` como `String` (`"HH:mm"`), e `Lembrete.dataInicio`, `Lembrete.dataFim`, `Dose.dataHoraPrevista` e `Dose.dataHoraTomada` como `String` (ISO-8601). Dosagens e estoques usam `Double`. Para sólidos (`ehLiquido == false`), o consumo por dose é `1.0` unidade; para líquidos (`ehLiquido == true`), o consumo em `ml` é calculado via `calcularVolumeLiquidoMl()` (`dosagem / concentracaoMgMl`).
 * **DT-05 (Estados da Dose em String — refina `ADR-02`):** A entidade `Dose` representa seu ciclo de vida por meio do campo `status: String` com os valores `"PENDENTE"`, `"ADIADA"` e `"TOMADA"`.
 * **DT-06 (Diferenciação de Alarmes por `requestCode` — refina `ADR-05`):** O `ServicoNotificacao` agenda e cancela alarmes no `AlarmManager` via `agendarNovoAlarme(idDose, novaDataHora, idLembrete)` e `cancelarAlarmeAtual(idDose, idLembrete)`, diferenciando o `PendingIntent` pelo `requestCode` (`idDose` quando `idDose > 0`, ou `100000 + idLembrete` caso contrário).
-* **DT-07 (Agendamento Unitário da Próxima Dose — refina `ADR-05`):** Ao cadastrar, alterar ou reativar um lembrete ativo, o `ControleLembrete` cria uma dose pendente para a próxima ocorrência (`criarDosePendenteParaLembrete`) e agenda o alarme. Ao confirmar a tomada de uma dose (`ControleDose.processarTomadaDose`), se `remedio.frequenciaHoras > 0`, uma nova dose `"PENDENTE"` é criada para `now + frequenciaHoras` e seu alarme é agendado. A verificação diária de alertas (`verificarAlertasDiarios`) ocorre na abertura do app (`TelaPrincipal`) ou quando um alarme dispara sem dose/lembrete específico (`NotificacaoReceiver`).
+* **DT-07 (Agendamento Unitário da Próxima Dose e Restauração no Boot — refina `ADR-05`):** Ao cadastrar, alterar ou reativar um lembrete ativo, o `ControleLembrete` cria uma dose pendente para a próxima ocorrência (`criarDosePendenteParaLembrete`) e agenda o alarme. Ao confirmar a tomada de uma dose (`ControleDose.processarTomadaDose`), se `remedio.frequenciaHoras > 0`, uma nova dose `"PENDENTE"` é criada para `now + frequenciaHoras` e seu alarme é agendado. A verificação diária de alertas (`verificarAlertasDiarios`) ocorre na abertura do app (`TelaPrincipal`) ou quando um alarme dispara sem dose/lembrete específico (`NotificacaoReceiver`). Após reinicialização do Android (`BOOT_COMPLETED`), o `ReceptorInicializacao` aciona `ControleInicializacao.restaurarAlarmes()` para reagendar doses pendentes/adiadas e lembretes ativos no `AlarmManager`.
 * **DT-08 (Condições Dinâmicas e Ortogonais de Estoque e Validade — refina `ADR-01`):** `Estoque Baixo` (`usoContinuo && qtdEstoque > 0.0 && qtdEstoque <= estoqueMin`), `Estoque Zerado` (`qtdEstoque <= 0.0`) e `Validade Próxima` (`diasRestantes <= diasAlertaValidade`) são avaliados dinamicamente de forma independente na entidade `Remedio`.
 
 ---
@@ -228,6 +228,7 @@ classDiagram
         +listarTodos() List~Lembrete~
         +buscarPorId(id: Int) Lembrete?
         +listarPorRemedio(idRemedio: Int) List~Lembrete~
+        +listarAtivos() List~Lembrete~
         +inserir(lembrete: Lembrete) Long
         +atualizar(lembrete: Lembrete) Int
         +deletarPorId(id: Int) Int
@@ -240,6 +241,7 @@ classDiagram
         +buscarPorId(id: Int) Dose?
         +contarPendentesPorRemedio(remedioId: Int) Int
         +listarPendentesPorRemedio(remedioId: Int) List~Dose~
+        +listarPendentesEAdiada() List~Dose~
         +inserir(dose: Dose) Long
         +atualizar(dose: Dose) Int
         +deletarPorId(id: Int) Int
@@ -297,12 +299,22 @@ classDiagram
         +encaminharParaAcao(tipoEvento: String, idDose: Int, idRemedio: Int) Unit
     }
 
+    class `C - INICIALIZAÇÃO` {
+        <<control>>
+        +restaurarAlarmes() Unit
+    }
+
     class `A - SERVIÇO_NOTIFICAÇÃO` {
         +agendarNovoAlarme(idDose: Int, novaDataHora: LocalDateTime, idLembrete: Int) Unit
         +cancelarAlarmeAtual(idDose: Int, idLembrete: Int) Unit
     }
 
     class `NotificacaoReceiver` {
+        <<BroadcastReceiver>>
+        +onReceive(context: Context, intent: Intent) Unit
+    }
+
+    class `ReceptorInicializacao` {
         <<BroadcastReceiver>>
         +onReceive(context: Context, intent: Intent) Unit
     }
@@ -318,8 +330,12 @@ classDiagram
     `C - NOTIFICAÇÃO` --> `RemedioDao`
     `C - NOTIFICAÇÃO` --> `DoseDao`
     `C - NOTIFICAÇÃO` --> `LembreteDao`
+    `C - INICIALIZAÇÃO` --> `DoseDao`
+    `C - INICIALIZAÇÃO` --> `LembreteDao`
+    `C - INICIALIZAÇÃO` --> `A - SERVIÇO_NOTIFICAÇÃO`
     `NotificacaoReceiver` --> `C - NOTIFICAÇÃO`
     `NotificacaoReceiver` --> `C - DOSE`
+    `ReceptorInicializacao` --> `C - INICIALIZAÇÃO`
 ```
 
 ---
