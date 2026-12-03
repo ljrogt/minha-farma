@@ -100,7 +100,51 @@ class ControleDose(
         dose.alterarStatus("TOMADA")
         servicoNotificacao.cancelarAlarmeAtual(idDose)
 
-        if (remedio.frequenciaHoras > 0) {
+        val lembretesAtivos = db.lembreteDao()
+            .listarPorRemedio(remedio.id)
+            .filter { it.status }
+
+        if (lembretesAtivos.isNotEmpty()) {
+            val dataPrevistaAtual = runCatching { LocalDateTime.parse(dose.dataHoraPrevista) }
+                .getOrElse { LocalDateTime.now() }
+            val referencia = maxOf(LocalDateTime.now(), dataPrevistaAtual).plusMinutes(1)
+
+            val dosesAbertas = db.doseDao()
+                .listarPendentesPorRemedio(remedio.id)
+                .mapNotNull { runCatching { LocalDateTime.parse(it.dataHoraPrevista) }.getOrNull() }
+                .map { it.withSecond(0).withNano(0) }
+
+            val proximoAgendamento = lembretesAtivos
+                .mapNotNull { lembrete ->
+                    ControleLembrete.calcularProximaOcorrencia(lembrete, referencia)
+                        ?.let { proximaDataHora -> lembrete to proximaDataHora }
+                }
+                .filter { (_, candidata) ->
+                    val normalizada = candidata.withSecond(0).withNano(0)
+                    dosesAbertas.none { it == normalizada }
+                }
+                .minByOrNull { it.second }
+
+            if (proximoAgendamento != null) {
+                val (lembreteEscolhido, proximaData) = proximoAgendamento
+                val idProximaDose = Dose(
+                    remedioId = remedio.id,
+                    remedioNomeSnapshot = remedio.nome,
+                    descricaoDoseSnapshot = dose.descricaoDoseSnapshot,
+                    dataHoraPrevista = proximaData.toString(),
+                    status = "PENDENTE",
+                    qtdAdiamentos = 0
+                ).registrarComId()
+
+                if (idProximaDose > 0) {
+                    servicoNotificacao.agendarNovoAlarme(
+                        idDose = idProximaDose,
+                        novaDataHora = proximaData,
+                        idLembrete = lembreteEscolhido.id
+                    )
+                }
+            }
+        } else if (remedio.frequenciaHoras > 0) {
             val proximaData = LocalDateTime.now().plusHours(remedio.frequenciaHoras.toLong())
             val idProximaDose = Dose(
                 remedioId = remedio.id,

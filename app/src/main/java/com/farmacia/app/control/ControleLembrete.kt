@@ -8,6 +8,8 @@ import com.farmacia.app.model.Dose
 import com.farmacia.app.model.Lembrete
 import com.farmacia.app.model.Remedio
 import com.farmacia.app.service.ServicoNotificacao
+import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -16,6 +18,210 @@ import java.time.format.DateTimeFormatter
 class ControleLembrete(
     private val servicoNotificacao: ServicoNotificacao = ServicoNotificacao()
 ) {
+    companion object {
+        const val TIPO_HORARIO_FIXO = "Horário Fixo"
+        const val TIPO_INTERVALO_HORAS = "Intervalo em Horas"
+        const val TIPO_DIAS_SEMANA = "Dias da Semana"
+
+        val TIPOS_AGENDAMENTO = listOf(
+            TIPO_HORARIO_FIXO,
+            TIPO_INTERVALO_HORAS,
+            TIPO_DIAS_SEMANA
+        )
+
+        val ORDEM_DIAS_SEMANA = listOf(
+            DayOfWeek.SUNDAY,
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY,
+            DayOfWeek.SATURDAY
+        )
+
+        private val CODIGO_POR_DIA = mapOf(
+            DayOfWeek.SUNDAY to "DOM",
+            DayOfWeek.MONDAY to "SEG",
+            DayOfWeek.TUESDAY to "TER",
+            DayOfWeek.WEDNESDAY to "QUA",
+            DayOfWeek.THURSDAY to "QUI",
+            DayOfWeek.FRIDAY to "SEX",
+            DayOfWeek.SATURDAY to "SAB"
+        )
+
+        private val DIA_POR_CODIGO = CODIGO_POR_DIA.entries.associate { (dia, codigo) -> codigo to dia }
+
+        private val ROTULO_CURTO_POR_DIA = mapOf(
+            DayOfWeek.SUNDAY to "Dom",
+            DayOfWeek.MONDAY to "Seg",
+            DayOfWeek.TUESDAY to "Ter",
+            DayOfWeek.WEDNESDAY to "Qua",
+            DayOfWeek.THURSDAY to "Qui",
+            DayOfWeek.FRIDAY to "Sex",
+            DayOfWeek.SATURDAY to "Sáb"
+        )
+
+        private val REGEX_INTERVALO = Regex("""^Intervalo em Horas\s*\((\d+)h\)$""")
+        private val REGEX_DIAS_SEMANA = Regex("""^Dias da Semana\s*\(([^)]+)\)$""")
+        private val FORMATO_HORA = DateTimeFormatter.ofPattern("HH:mm")
+
+        fun rotuloCurtoDia(dia: DayOfWeek): String = ROTULO_CURTO_POR_DIA[dia] ?: dia.name
+
+        fun extrairTipoBase(tipo: String): String {
+            val limpo = tipo.trim()
+            return when {
+                limpo == TIPO_HORARIO_FIXO -> TIPO_HORARIO_FIXO
+                limpo.startsWith(TIPO_INTERVALO_HORAS) -> TIPO_INTERVALO_HORAS
+                limpo.startsWith(TIPO_DIAS_SEMANA) -> TIPO_DIAS_SEMANA
+                else -> limpo
+            }
+        }
+
+        fun formatarTipoIntervalo(intervaloHoras: Int): String {
+            return if (intervaloHoras > 0) {
+                "$TIPO_INTERVALO_HORAS (${intervaloHoras}h)"
+            } else {
+                TIPO_INTERVALO_HORAS
+            }
+        }
+
+        fun extrairIntervaloHoras(tipo: String): Int? {
+            return REGEX_INTERVALO.matchEntire(tipo.trim())
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+        }
+
+        fun formatarTipoDiasSemana(dias: Set<DayOfWeek>): String {
+            if (dias.isEmpty()) return TIPO_DIAS_SEMANA
+            val codigos = ORDEM_DIAS_SEMANA
+                .filter { it in dias }
+                .mapNotNull { CODIGO_POR_DIA[it] }
+                .joinToString(",")
+            return if (codigos.isBlank()) TIPO_DIAS_SEMANA else "$TIPO_DIAS_SEMANA ($codigos)"
+        }
+
+        fun extrairDiasSemana(tipo: String): Set<DayOfWeek> {
+            val conteudo = REGEX_DIAS_SEMANA.matchEntire(tipo.trim())
+                ?.groupValues
+                ?.getOrNull(1)
+                ?: return emptySet()
+
+            val tokens = conteudo.split(",").map { it.trim().uppercase() }.filter { it.isNotEmpty() }
+            if (tokens.isEmpty()) return emptySet()
+
+            val dias = linkedSetOf<DayOfWeek>()
+            for (token in tokens) {
+                val dia = DIA_POR_CODIGO[token] ?: return emptySet()
+                dias.add(dia)
+            }
+            return dias
+        }
+
+        fun formatarResumoTipo(tipo: String): String {
+            return when (extrairTipoBase(tipo)) {
+                TIPO_INTERVALO_HORAS -> {
+                    val horas = extrairIntervaloHoras(tipo)
+                    if (horas != null) "Intervalo em Horas (a cada ${horas}h)" else TIPO_INTERVALO_HORAS
+                }
+                TIPO_DIAS_SEMANA -> {
+                    val dias = extrairDiasSemana(tipo)
+                    if (dias.isEmpty()) {
+                        TIPO_DIAS_SEMANA
+                    } else if (dias.size == ORDEM_DIAS_SEMANA.size) {
+                        "Dias da Semana (Todos os dias)"
+                    } else {
+                        val textoDias = ORDEM_DIAS_SEMANA
+                            .filter { it in dias }
+                            .joinToString(", ") { rotuloCurtoDia(it) }
+                        "Dias da Semana ($textoDias)"
+                    }
+                }
+                else -> TIPO_HORARIO_FIXO
+            }
+        }
+
+        fun calcularProximaOcorrencia(
+            lembrete: Lembrete,
+            referencia: LocalDateTime = LocalDateTime.now()
+        ): LocalDateTime? {
+            val horaBase = try {
+                LocalTime.parse(lembrete.horario.trim(), FORMATO_HORA)
+            } catch (_: Exception) {
+                return null
+            }
+
+            val inicio = parseDataHora(lembrete.dataInicio)
+            val fim = parseDataHora(lembrete.dataFim)
+            val piso = if (inicio != null && inicio.isAfter(referencia)) inicio else referencia
+
+            val proxima: LocalDateTime? = when (extrairTipoBase(lembrete.tipo)) {
+                TIPO_HORARIO_FIXO -> {
+                    var candidata = piso.toLocalDate().atTime(horaBase)
+                    if (candidata.isBefore(piso)) {
+                        candidata = candidata.plusDays(1)
+                    }
+                    candidata
+                }
+
+                TIPO_INTERVALO_HORAS -> {
+                    val intervalo = extrairIntervaloHoras(lembrete.tipo) ?: return null
+                    if (intervalo <= 0) return null
+
+                    val dataAncora = (inicio ?: piso).toLocalDate()
+                    var candidata = dataAncora.atTime(horaBase)
+                    if (candidata.isBefore(piso)) {
+                        val segundosPorIntervalo = intervalo.toLong() * 3600L
+                        val diffSegundos = Duration.between(candidata, piso).seconds
+                        val passos = maxOf(1L, diffSegundos / segundosPorIntervalo)
+                        candidata = candidata.plusHours(passos * intervalo.toLong())
+                        while (candidata.isBefore(piso)) {
+                            candidata = candidata.plusHours(intervalo.toLong())
+                        }
+                    }
+                    candidata
+                }
+
+                TIPO_DIAS_SEMANA -> {
+                    val diasSelecionados = extrairDiasSemana(lembrete.tipo)
+                    if (diasSelecionados.isEmpty()) return null
+
+                    val dataBase = piso.toLocalDate()
+                    var encontrada: LocalDateTime? = null
+                    for (deslocamento in 0..7) {
+                        val dataCandidata = dataBase.plusDays(deslocamento.toLong())
+                        if (dataCandidata.dayOfWeek in diasSelecionados) {
+                            val candidata = dataCandidata.atTime(horaBase)
+                            if (!candidata.isBefore(piso)) {
+                                encontrada = candidata
+                                break
+                            }
+                        }
+                    }
+                    encontrada
+                }
+
+                else -> {
+                    var candidata = piso.toLocalDate().atTime(horaBase)
+                    if (candidata.isBefore(piso)) {
+                        candidata = candidata.plusDays(1)
+                    }
+                    candidata
+                }
+            }
+
+            if (proxima == null) return null
+            if (fim != null && proxima.isAfter(fim)) return null
+            return proxima
+        }
+
+        private fun parseDataHora(valor: String): LocalDateTime? = try {
+            LocalDateTime.parse(valor)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     var listaLembretes by mutableStateOf<List<Lembrete>>(emptyList())
         private set
 
@@ -162,25 +368,34 @@ class ControleLembrete(
                 idLembrete = idLembrete
             )
 
+            var periodoExpirado = false
             if (status) {
-                val horarioAgendado = calcularProximaOcorrencia(lembrete.horario)
-                val idDoseAgendar = if (doseVinculada != null) {
-                    doseVinculada.atualizarDataHora(horarioAgendado)
-                    doseVinculada.id
-                } else {
-                    criarDosePendenteParaLembrete(lembrete, horarioAgendado)
-                }
+                val horarioAgendado = calcularProximaOcorrencia(lembrete)
+                if (horarioAgendado != null) {
+                    val idDoseAgendar = if (doseVinculada != null) {
+                        doseVinculada.atualizarDataHora(horarioAgendado)
+                        doseVinculada.id
+                    } else {
+                        criarDosePendenteParaLembrete(lembrete, horarioAgendado)
+                    }
 
-                servicoNotificacao.agendarNovoAlarme(
-                    idDose = idDoseAgendar,
-                    novaDataHora = horarioAgendado,
-                    idLembrete = idLembrete
-                )
+                    servicoNotificacao.agendarNovoAlarme(
+                        idDose = idDoseAgendar,
+                        novaDataHora = horarioAgendado,
+                        idLembrete = idLembrete
+                    )
+                } else {
+                    periodoExpirado = true
+                }
             }
 
             carregarDados()
             // Passo 8 do SD09: mensagem para exibirMensagem(mensagem)
-            mensagemAtual = if (status) "Notificação do lembrete ativada." else "Notificação do lembrete pausada."
+            mensagemAtual = when {
+                !status -> "Notificação do lembrete pausada."
+                periodoExpirado -> "Lembrete ativado, mas o período já expirou. Edite para renovar a duração."
+                else -> "Notificação do lembrete ativada."
+            }
         }
         return atualizado
     }
@@ -197,13 +412,38 @@ class ControleLembrete(
         if (lembrete.qtdDias <= 0) return "A duração do tratamento deve ser de pelo menos 1 dia."
 
         val horarioValido = try {
-            LocalTime.parse(lembrete.horario, DateTimeFormatter.ofPattern("HH:mm"))
+            LocalTime.parse(lembrete.horario.trim(), FORMATO_HORA)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
         if (!horarioValido) {
             return "Horário inválido. Use o formato HH:mm, ex: 08:30."
+        }
+
+        when (extrairTipoBase(lembrete.tipo)) {
+            TIPO_HORARIO_FIXO -> {
+                if (lembrete.tipo.trim() != TIPO_HORARIO_FIXO) {
+                    return "Tipo de agendamento inválido."
+                }
+            }
+            TIPO_INTERVALO_HORAS -> {
+                val intervalo = extrairIntervaloHoras(lembrete.tipo)
+                if (intervalo == null || intervalo !in 1..168) {
+                    return "Informe um intervalo válido entre 1 e 168 horas."
+                }
+            }
+            TIPO_DIAS_SEMANA -> {
+                val dias = extrairDiasSemana(lembrete.tipo)
+                if (dias.isEmpty()) {
+                    return "Selecione pelo menos um dia da semana."
+                }
+            }
+            else -> return "Tipo de agendamento inválido."
+        }
+
+        if (calcularProximaOcorrencia(lembrete) == null) {
+            return "Nenhuma ocorrência encontrada dentro do período de ${lembrete.qtdDias} dia(s). Ajuste a duração ou os dias selecionados."
         }
 
         return null
@@ -219,10 +459,10 @@ class ControleLembrete(
 
         val idLembreteGerado = lembrete.cadastrarComId(lembrete)
         return if (idLembreteGerado > 0) {
-            val proximaDataHora = calcularProximaOcorrencia(lembrete.horario)
+            val lembreteComId = lembrete.copy(id = idLembreteGerado)
+            val proximaDataHora = calcularProximaOcorrencia(lembreteComId)
 
-            if (lembrete.status) {
-                val lembreteComId = lembrete.copy(id = idLembreteGerado)
+            if (lembrete.status && proximaDataHora != null) {
                 val idDoseGerada = criarDosePendenteParaLembrete(lembreteComId, proximaDataHora)
 
                 servicoNotificacao.agendarNovoAlarme(
@@ -234,7 +474,7 @@ class ControleLembrete(
 
             carregarDados()
             exibindoFormulario = false
-            mensagemAtual = "Lembrete cadastrado para às ${lembrete.horario}!"
+            mensagemAtual = "Lembrete cadastrado: ${formatarResumoTipo(lembrete.tipo)} às ${lembrete.horario}!"
             true
         } else {
             mensagemAtual = "Erro ao salvar o lembrete no banco local."
@@ -263,19 +503,21 @@ class ControleLembrete(
             )
 
             if (lembrete.status) {
-                val novaDataHora = calcularProximaOcorrencia(lembrete.horario)
-                val idDoseAgendar = if (doseVinculada != null) {
-                    doseVinculada.atualizarDataHora(novaDataHora)
-                    doseVinculada.id
-                } else {
-                    criarDosePendenteParaLembrete(lembrete, novaDataHora)
-                }
+                val novaDataHora = calcularProximaOcorrencia(lembrete)
+                if (novaDataHora != null) {
+                    val idDoseAgendar = if (doseVinculada != null) {
+                        doseVinculada.atualizarDataHora(novaDataHora)
+                        doseVinculada.id
+                    } else {
+                        criarDosePendenteParaLembrete(lembrete, novaDataHora)
+                    }
 
-                servicoNotificacao.agendarNovoAlarme(
-                    idDose = idDoseAgendar,
-                    novaDataHora = novaDataHora,
-                    idLembrete = lembrete.id
-                )
+                    servicoNotificacao.agendarNovoAlarme(
+                        idDose = idDoseAgendar,
+                        novaDataHora = novaDataHora,
+                        idLembrete = lembrete.id
+                    )
+                }
             }
 
             carregarDados()
@@ -305,16 +547,6 @@ class ControleLembrete(
 
     suspend fun verificarDosePendente(remedioId: Int): Boolean {
         return FarmaciaDatabase.instance().doseDao().contarPendentesPorRemedio(remedioId) > 0
-    }
-
-    private fun calcularProximaOcorrencia(horarioTexto: String): LocalDateTime {
-        return try {
-            val hora = LocalTime.parse(horarioTexto, DateTimeFormatter.ofPattern("HH:mm"))
-            val hoje = LocalDate.now().atTime(hora)
-            if (hoje.isBefore(LocalDateTime.now())) hoje.plusDays(1) else hoje
-        } catch (e: Exception) {
-            LocalDateTime.now().plusHours(1)
-        }
     }
 
     private suspend fun criarDosePendenteParaLembrete(
