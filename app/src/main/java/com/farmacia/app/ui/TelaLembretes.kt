@@ -24,6 +24,7 @@ import com.farmacia.app.control.ControleLembrete
 import com.farmacia.app.model.Lembrete
 import com.farmacia.app.model.Remedio
 import kotlinx.coroutines.launch
+import java.time.DayOfWeek
 import java.time.LocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -327,8 +328,29 @@ private fun ExibirFormularioLembrete(
     var horario by remember(lembreteParaEditar) {
         mutableStateOf(lembreteParaEditar?.horario ?: "08:00")
     }
-    var tipo by remember(lembreteParaEditar) {
-        mutableStateOf(lembreteParaEditar?.tipo ?: "Horário Fixo")
+    var tipoBase by remember(lembreteParaEditar) {
+        mutableStateOf(
+            lembreteParaEditar?.let { ControleLembrete.extrairTipoBase(it.tipo) }
+                ?: ControleLembrete.TIPO_HORARIO_FIXO
+        )
+    }
+    var intervaloHorasTexto by remember(lembreteParaEditar, remedios) {
+        val intervaloInicial = lembreteParaEditar?.let {
+            ControleLembrete.extrairIntervaloHoras(it.tipo)
+        } ?: remedios.find { it.id == (lembreteParaEditar?.remedioId ?: remedios.first().id) }
+            ?.frequenciaHoras
+            ?.takeIf { it > 0 }
+            ?: 8
+        mutableStateOf(intervaloInicial.toString())
+    }
+    var intervaloEditadoManualmente by remember(lembreteParaEditar) {
+        mutableStateOf(lembreteParaEditar != null)
+    }
+    var diasSelecionados by remember(lembreteParaEditar) {
+        mutableStateOf(
+            lembreteParaEditar?.let { ControleLembrete.extrairDiasSemana(it.tipo) }
+                ?: emptySet()
+        )
     }
     var qtdDias by remember(lembreteParaEditar) {
         mutableStateOf((lembreteParaEditar?.qtdDias ?: 7).toString())
@@ -344,7 +366,16 @@ private fun ExibirFormularioLembrete(
     var lembretePendenteConfirmacao by remember { mutableStateOf<Lembrete?>(null) }
 
     val remedioAtual = remedios.find { it.id == remedioSelecionadoId }
-    val tiposAgendamento = listOf("Horário Fixo", "Intervalo em Horas", "Dias da Semana")
+    val tiposAgendamento = ControleLembrete.TIPOS_AGENDAMENTO
+    val atalhosIntervalo = remember(remedioAtual) {
+        val padrao = listOf(4, 6, 8, 12, 24)
+        val freqRemedio = remedioAtual?.frequenciaHoras?.takeIf { it in 1..168 }
+        if (freqRemedio != null && freqRemedio !in padrao) {
+            (padrao + freqRemedio).sorted()
+        } else {
+            padrao
+        }
+    }
 
     if (alertaConfirmacaoA3 != null && lembretePendenteConfirmacao != null) {
         AlertDialog(
@@ -391,7 +422,12 @@ private fun ExibirFormularioLembrete(
             remedios.forEach { remedio ->
                 FilterChip(
                     selected = remedio.id == remedioSelecionadoId,
-                    onClick = { remedioSelecionadoId = remedio.id },
+                    onClick = {
+                        remedioSelecionadoId = remedio.id
+                        if (!intervaloEditadoManualmente && remedio.frequenciaHoras > 0) {
+                            intervaloHorasTexto = remedio.frequenciaHoras.toString()
+                        }
+                    },
                     label = {
                         val doseTxt = remedio.calcularVolumeLiquidoMl()?.let {
                             "${Remedio.formatarDecimal(it)} ml"
@@ -421,18 +457,24 @@ private fun ExibirFormularioLembrete(
         ) {
             tiposAgendamento.forEach { opcao ->
                 FilterChip(
-                    selected = tipo == opcao,
-                    onClick = { tipo = opcao },
+                    selected = tipoBase == opcao,
+                    onClick = { tipoBase = opcao },
                     label = { Text(opcao) }
                 )
             }
+        }
+
+        val labelHorario = if (tipoBase == ControleLembrete.TIPO_INTERVALO_HORAS) {
+            "Hora inicial (HH:mm)"
+        } else {
+            "Horário (HH:mm)"
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             CampoSeletorHora(
                 valor = horario,
                 onValorAlterado = { horario = it },
-                label = "Horário (HH:mm)",
+                label = labelHorario,
                 modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
@@ -443,6 +485,102 @@ private fun ExibirFormularioLembrete(
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
+        }
+
+        when (tipoBase) {
+            ControleLembrete.TIPO_INTERVALO_HORAS -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = intervaloHorasTexto,
+                        onValueChange = { novoValor ->
+                            intervaloEditadoManualmente = true
+                            intervaloHorasTexto = novoValor.filter(Char::isDigit).take(3)
+                        },
+                        label = { Text("Intervalo entre doses (horas)") },
+                        placeholder = { Text("Ex: 8") },
+                        supportingText = {
+                            remedioAtual?.frequenciaHoras?.takeIf { it > 0 }?.let { freq ->
+                                Text("Frequência cadastrada do remédio: a cada ${freq}h")
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        atalhosIntervalo.forEach { horas ->
+                            FilterChip(
+                                selected = intervaloHorasTexto == horas.toString(),
+                                onClick = {
+                                    intervaloEditadoManualmente = true
+                                    intervaloHorasTexto = horas.toString()
+                                },
+                                label = { Text("${horas}h") }
+                            )
+                        }
+                    }
+                }
+            }
+
+            ControleLembrete.TIPO_DIAS_SEMANA -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Dias da semana", fontWeight = FontWeight.Medium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(
+                                onClick = {
+                                    diasSelecionados = setOf(
+                                        DayOfWeek.MONDAY,
+                                        DayOfWeek.TUESDAY,
+                                        DayOfWeek.WEDNESDAY,
+                                        DayOfWeek.THURSDAY,
+                                        DayOfWeek.FRIDAY
+                                    )
+                                }
+                            ) {
+                                Text("Seg-Sex")
+                            }
+                            TextButton(
+                                onClick = {
+                                    diasSelecionados = ControleLembrete.ORDEM_DIAS_SEMANA.toSet()
+                                }
+                            ) {
+                                Text("Todos")
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ControleLembrete.ORDEM_DIAS_SEMANA.forEach { dia ->
+                            val marcado = dia in diasSelecionados
+                            FilterChip(
+                                selected = marcado,
+                                onClick = {
+                                    diasSelecionados = if (marcado) {
+                                        diasSelecionados - dia
+                                    } else {
+                                        diasSelecionados + dia
+                                    }
+                                },
+                                label = { Text(ControleLembrete.rotuloCurtoDia(dia)) }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         OutlinedTextField(
@@ -470,6 +608,15 @@ private fun ExibirFormularioLembrete(
                 val dias = qtdDias.toIntOrNull() ?: 0
                 val inicio = LocalDateTime.now()
                 val fim = if (dias > 0) inicio.plusDays(dias.toLong()) else inicio
+                val tipoFinal = when (tipoBase) {
+                    ControleLembrete.TIPO_INTERVALO_HORAS -> {
+                        ControleLembrete.formatarTipoIntervalo(intervaloHorasTexto.toIntOrNull() ?: 0)
+                    }
+                    ControleLembrete.TIPO_DIAS_SEMANA -> {
+                        ControleLembrete.formatarTipoDiasSemana(diasSelecionados)
+                    }
+                    else -> ControleLembrete.TIPO_HORARIO_FIXO
+                }
 
                 val lembrete = Lembrete(
                     id = lembreteParaEditar?.id ?: 0,
@@ -482,7 +629,7 @@ private fun ExibirFormularioLembrete(
                     dataInicio = inicio.toString(),
                     dataFim = fim.toString(),
                     qtdDias = dias,
-                    tipo = tipo
+                    tipo = tipoFinal
                 )
 
                 val alerta = remedioAtual?.let { verificarAlertaRemedio(it) }
@@ -552,7 +699,7 @@ private fun ExibirListaLembretes(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Modalidade: ${lembrete.tipo}",
+                                        text = "Modalidade: ${ControleLembrete.formatarResumoTipo(lembrete.tipo)}",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
